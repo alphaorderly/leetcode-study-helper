@@ -111,7 +111,7 @@ function renderProblem(
   const card = element('article', `problem-card ${model.completed ? 'completed' : 'incomplete'}`);
   const cardAction = actionButton({
     className: 'problem-card-action',
-    ariaLabel: model.primary.kind === 'none' ? undefined : model.primary.ariaLabel,
+    ariaLabel: model.primary.ariaLabel,
     disabled: model.primary.disabled,
     title: model.primary.kind === 'create' ? model.primary.title : undefined,
     onClick: () => {

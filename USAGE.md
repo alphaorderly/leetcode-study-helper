@@ -179,7 +179,7 @@ two-sum/study-user.py
 two-sum/study-user.py
 ```
 
-이미 풀이가 있다면 카드는 기본 언어의 풀이를 우선해서 엽니다. 같은 문제에 `study-user.py`와 `study-user.ts`가 모두 있으면 카드 아래의 `.py`, `.ts` 버튼으로 원하는 파일을 직접 열 수 있습니다.
+카드의 완료 표시와 열기 대상은 기본 언어 풀이만 기준으로 합니다. 기본 언어를 Python 3에서 TypeScript로 바꾸면 `study-user.py`만 있는 문제는 미완료로 바뀌고, 카드를 누르면 `study-user.ts`를 새로 만듭니다. 기존 `.py` 파일은 카드 아래 `.py` 버튼으로 계속 열 수 있습니다.
 
 안전을 위해 다음 경우에는 새 파일을 만들지 않습니다.
 

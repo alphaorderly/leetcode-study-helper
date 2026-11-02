@@ -54,7 +54,10 @@ export function difficultyLabel(difficulty: string): string {
   }
 }
 
-/** 기본 언어의 풀이를 우선 선택하며 없으면 첫 번째 풀이를 사용합니다. */
+/**
+ * 기본 언어 확장자의 풀이만 반환합니다. 다른 언어 풀이로 대체하지 않으므로
+ * 언어를 바꾸면 그 언어로 아직 풀지 않은 문제는 미완료로 표시됩니다.
+ */
 export function preferredSolution(
   problem: ProblemSnapshot,
   state: ExtensionSnapshot,
@@ -62,10 +65,10 @@ export function preferredSolution(
   const preferredExtension = state.languages.find(
     ({ id }) => id === state.preferredLanguage,
   )?.extension;
-  return (
-    problem.solutions.find(({ name }) => name.endsWith(`.${preferredExtension}`)) ??
-    problem.solutions[0]
-  );
+  if (!preferredExtension) {
+    return undefined;
+  }
+  return problem.solutions.find(({ name }) => name.endsWith(`.${preferredExtension}`));
 }
 
 /**
@@ -90,7 +93,7 @@ export function isUnpushed(solution: SolutionFileSnapshot): boolean {
 
 /**
  * 검색·완료·미푸시 조건을 교집합으로 적용하며 입력 목록을 변경하지 않습니다.
- * 미푸시 판단은 선호 언어의 대표 풀이에 isUnpushed를 적용하고 completed는 파일 존재 여부입니다.
+ * 완료 여부와 미푸시 판단은 모두 선호 언어 풀이를 기준으로 합니다.
  * 검색 대상은 slug·표시 제목·난이도·주차이며 카탈로그의 모든 메타데이터를 검색하지는 않습니다.
  */
 export function visibleProblems(
@@ -100,11 +103,11 @@ export function visibleProblems(
 ): ProblemSnapshot[] {
   const needle = options.query.trim().toLocaleLowerCase();
   return repository.problems.filter((problem) => {
+    const solution = preferredSolution(problem, state);
     const matchesFilter =
       options.filter === 'all' ||
-      (options.filter === 'completed' && problem.completed) ||
-      (options.filter === 'incomplete' && !problem.completed);
-    const solution = problem.completed ? preferredSolution(problem, state) : undefined;
+      (options.filter === 'completed' && solution !== undefined) ||
+      (options.filter === 'incomplete' && solution === undefined);
     const matchesPushStatus = !options.unpushedOnly || (solution ? isUnpushed(solution) : false);
     if (!matchesFilter || !matchesPushStatus || !needle) {
       return matchesFilter && matchesPushStatus;

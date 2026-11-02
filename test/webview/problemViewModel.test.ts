@@ -1,6 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import type { ProblemSnapshot, SolutionFileSnapshot } from '../../src/shared/contracts';
-import { groupProblems, isUnpushed } from '../../src/webview/state/problemViewModel';
+import type {
+  ExtensionSnapshot,
+  ProblemSnapshot,
+  RepositorySnapshot,
+  SolutionFileSnapshot,
+} from '../../src/shared/contracts';
+import {
+  groupProblems,
+  isUnpushed,
+  visibleProblems,
+} from '../../src/webview/state/problemViewModel';
 
 function solution(overrides: Partial<SolutionFileSnapshot>): SolutionFileSnapshot {
   return {
@@ -61,5 +70,42 @@ describe('groupProblems by week', () => {
     const groups = groupProblems([problem('two-sum', 1), problem('valid-anagram', 2)], 'week');
 
     expect(groups.map(({ label }) => label)).toEqual(['1주차', '2주차']);
+  });
+});
+
+describe('visibleProblems completion filter', () => {
+  const solved: ProblemSnapshot = {
+    ...problem('two-sum', 1),
+    completed: true,
+    solutions: [solution({})],
+  };
+  const repository: RepositorySnapshot = {
+    name: 'study',
+    rootUri: 'file:///study',
+    problems: [solved, problem('three-sum', 1)],
+  };
+  const state = (preferredLanguage: string): ExtensionSnapshot => ({
+    nickname: 'CaseUser',
+    preferredLanguage,
+    languages: [
+      { id: 'python3', label: 'Python 3', extension: 'py' },
+      { id: 'java', label: 'Java', extension: 'java' },
+    ],
+    repositories: [repository],
+    issues: [],
+    workspace: { kind: 'none', nestedStudyFolders: [] },
+    workspaceTrusted: true,
+  });
+  const slugs = (preferredLanguage: string, filter: 'completed' | 'incomplete') =>
+    visibleProblems(repository, state(preferredLanguage), {
+      query: '',
+      filter,
+      unpushedOnly: false,
+    }).map(({ slug }) => slug);
+
+  it('counts only solutions in the preferred language as completed', () => {
+    expect(slugs('python3', 'completed')).toEqual(['two-sum']);
+    expect(slugs('java', 'completed')).toEqual([]);
+    expect(slugs('java', 'incomplete')).toEqual(['two-sum', 'three-sum']);
   });
 });

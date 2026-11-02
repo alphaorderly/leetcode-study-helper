@@ -123,6 +123,21 @@ describe('problemCardModel', () => {
     expect(model.stage?.kind).toBe('add');
   });
 
+  it('treats a problem solved only in another language as incomplete', () => {
+    const javaState = {
+      ...state,
+      preferredLanguage: 'java',
+      languages: [...state.languages, { id: 'java', label: 'Java', extension: 'java' }],
+    };
+    const model = problemCardModel(completed, repository(completed), context({ state: javaState }));
+    expect(model.completed).toBe(false);
+    expect(model.primary).toMatchObject({ kind: 'create', slug: 'two-sum' });
+    expect(model.status.kind).toBe('no-file');
+    expect(model.stage).toBeUndefined();
+    expect(model.delete).toBeUndefined();
+    expect(model.extraSolutions?.map(({ extension }) => extension)).toEqual(['.py', '.ts']);
+  });
+
   it('distinguishes add, remove, and re-add stage actions', () => {
     const withStatus = (submissionStatus: 'working' | 'staged' | 'staged-outdated') => ({
       ...completed,

@@ -25,8 +25,7 @@ export type PrimaryCardAction =
       title?: string;
       rootUri: string;
       slug: string;
-    }
-  | { kind: 'none'; disabled: true };
+    };
 
 /** 아이콘 버튼의 클래스·툴팁과 전송 메시지입니다. */
 export interface IconAction {
@@ -92,7 +91,8 @@ export function solutionExtension(fileName: string): string {
 
 /**
  * 문제 카드의 표시와 사용자 명령을 순수하게 계산합니다. DOM 생성이나 실제 파일·Git 작업은 하지 않습니다.
- * 대표 풀이는 선호 언어를 우선하고, stage·delete·다른 언어 풀이 목록은 해당 조건이 없으면 생략합니다.
+ * 대표 풀이와 완료 표시는 선호 언어 풀이만 기준으로 하고, 다른 언어 풀이는 별도 목록으로만 보여 줍니다.
+ * stage·delete·다른 언어 풀이 목록은 해당 조건이 없으면 생략합니다.
  * 여기서 버튼이 활성화되어도 호스트가 명령 실행 시 현재 상태를 다시 검증합니다.
  */
 export function problemCardModel(
@@ -101,11 +101,11 @@ export function problemCardModel(
   { state, ui }: ViewContext,
 ): ProblemCardModel {
   const title = formatProblemTitle(problem.slug);
-  const solution = problem.completed ? preferredSolution(problem, state) : undefined;
+  const solution = preferredSolution(problem, state);
   const showStage = repository.submission?.fork.status === 'verified';
   return {
     title,
-    completed: problem.completed,
+    completed: solution !== undefined,
     difficultyClassName: difficultyClass(problem.difficulty),
     difficultyText: difficultyLabel(problem.difficulty),
     primary: primaryAction(problem, repository, solution, title, state, ui.busy),
@@ -192,17 +192,14 @@ function primaryAction(
       uri: solution.uri,
     };
   }
-  if (!problem.completed) {
-    return {
-      kind: 'create',
-      ariaLabel: `${title} 풀이 파일 만들기`,
-      disabled: busy || !state.workspaceTrusted || !state.nickname,
-      title: state.workspaceTrusted ? undefined : '파일을 만들려면 워크스페이스를 신뢰해야 합니다.',
-      rootUri: repository.rootUri,
-      slug: problem.slug,
-    };
-  }
-  return { kind: 'none', disabled: true };
+  return {
+    kind: 'create',
+    ariaLabel: `${title} 풀이 파일 만들기`,
+    disabled: busy || !state.workspaceTrusted || !state.nickname,
+    title: state.workspaceTrusted ? undefined : '파일을 만들려면 워크스페이스를 신뢰해야 합니다.',
+    rootUri: repository.rootUri,
+    slug: problem.slug,
+  };
 }
 
 const STAGE_ACTION_LABELS: Record<StageIconKind, string> = {
