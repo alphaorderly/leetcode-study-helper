@@ -44,11 +44,12 @@ describe('webview currentProblem', () => {
     expect(root.querySelectorAll('.problem-card')).toHaveLength(2);
 
     const currentProblemButton = [...root.querySelectorAll<HTMLButtonElement>('.view-tab')].find(
-      ({ textContent }) => textContent === '현재 문제 보기',
+      ({ textContent }) => textContent === '현재 문제',
     );
     currentProblemButton?.click();
 
     expect(ui.viewMode).toBe('currentProblem');
+    expect(root.querySelector('.app-controls-region')?.hasAttribute('hidden')).toBe(true);
     expect(root.querySelector('.current-problem')?.textContent).toContain('불러오는 중');
     expect(root.querySelector('.loading-state-panel')?.getAttribute('role')).toBe('status');
     expect(root.querySelector('.loading-state-panel .loading-spinner')).not.toBeNull();
@@ -61,6 +62,7 @@ describe('webview currentProblem', () => {
     );
     listButton?.click();
     expect(ui.viewMode).toBe('list');
+    expect(root.querySelector('.app-controls-region')?.hasAttribute('hidden')).toBe(false);
     expect(root.querySelectorAll('.problem-card')).toHaveLength(2);
   });
 
@@ -129,7 +131,7 @@ describe('webview currentProblem', () => {
     );
 
     expect(root.querySelector('.problem-detail-error')?.textContent).toContain('API 요청 실패');
-    (root.querySelector('.secondary-button') as HTMLButtonElement).click();
+    (root.querySelector('.problem-detail-error .secondary-button') as HTMLButtonElement).click();
     expect(post).toHaveBeenCalledWith({ type: 'loadCurrentProblem' });
 
     renderApp(
@@ -299,7 +301,8 @@ describe('webview currentProblem', () => {
     expect(root.querySelector('.runner-assertion')?.textContent).toBe('assert candidate(2) == 3');
   });
 
-  it('keeps a runner status row while a test is running', () => {
+  it('keeps a runner status row and cancel action while a test is running', () => {
+    const post = vi.fn();
     ui.viewMode = 'currentProblem';
     renderApp(
       root,
@@ -324,7 +327,7 @@ describe('webview currentProblem', () => {
         },
       },
       ui,
-      vi.fn(),
+      post,
     );
 
     expect(root.querySelector('.runner-running')?.textContent).toBe('테스트를 실행하는 중…');
@@ -333,5 +336,7 @@ describe('webview currentProblem', () => {
     );
     expect(root.querySelector('.runner-running .loading-spinner')).not.toBeNull();
     expect((root.querySelector('.runner-button') as HTMLButtonElement).disabled).toBe(true);
+    root.querySelector<HTMLButtonElement>('.runner-cancel-button')!.click();
+    expect(post).toHaveBeenCalledWith({ type: 'cancelCurrentRun' });
   });
 });

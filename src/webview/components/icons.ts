@@ -48,7 +48,7 @@ export function usersRoundIcon(): SVGSVGElement {
   return icon;
 }
 
-/** 문제 설명 열기 버튼에 사용할 장식용 SVG 아이콘을 생성합니다. */
+/** Algodale 정답 페이지 열기 버튼에 사용할 장식용 SVG 아이콘을 생성합니다. */
 export function bookOpenIcon(): SVGSVGElement {
   const icon = svgIcon('book-open-icon');
   const center = document.createElementNS('http://www.w3.org/2000/svg', 'path');
@@ -83,6 +83,30 @@ export function stageIcon(kind: StageIconKind): SVGSVGElement {
   const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
   path.setAttribute('d', STAGE_ICON_PATHS[kind]);
   icon.append(path);
+  return icon;
+}
+
+/** 파일 끝 줄바꿈 정리 버튼에 사용할 장식용 SVG 아이콘을 생성합니다. */
+export function newlineIcon(): SVGSVGElement {
+  const icon = svgIcon('newline-icon');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M9 10 4 15l5 5M20 4v7a4 4 0 0 1-4 4H4');
+  icon.append(path);
+  return icon;
+}
+
+/** 터미널 명령 복사 버튼에 사용할 장식용 SVG 아이콘을 생성합니다. */
+export function copyIcon(): SVGSVGElement {
+  const icon = svgIcon('copy-icon');
+  const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  rect.setAttribute('x', '9');
+  rect.setAttribute('y', '9');
+  rect.setAttribute('width', '13');
+  rect.setAttribute('height', '13');
+  rect.setAttribute('rx', '2');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1');
+  icon.append(rect, path);
   return icon;
 }
 

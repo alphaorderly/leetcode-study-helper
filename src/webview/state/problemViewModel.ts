@@ -91,10 +91,29 @@ export function isUnpushed(solution: SolutionFileSnapshot): boolean {
   }
 }
 
+/** 문제 목록의 검색·필터가 기본값과 다른지 확인합니다. */
+export function hasActiveFilters(options: ProblemVisibilityOptions): boolean {
+  return options.query.trim().length > 0 || options.filter !== 'all' || options.unpushedOnly;
+}
+
+/** 주어진 문제 목록에서 기본 언어 기준 완료 개수와 전체 개수를 계산합니다. */
+export function problemProgress(
+  problems: readonly ProblemSnapshot[],
+  state: ExtensionSnapshot,
+): { completed: number; total: number } {
+  let completed = 0;
+  for (const problem of problems) {
+    if (preferredSolution(problem, state)) {
+      completed += 1;
+    }
+  }
+  return { completed, total: problems.length };
+}
+
 /**
  * 검색·완료·미푸시 조건을 교집합으로 적용하며 입력 목록을 변경하지 않습니다.
  * 완료 여부와 미푸시 판단은 모두 선호 언어 풀이를 기준으로 합니다.
- * 검색 대상은 slug·표시 제목·난이도·주차이며 카탈로그의 모든 메타데이터를 검색하지는 않습니다.
+ * 검색 대상은 slug·표시 제목·난이도·주차·분류(카테고리·Blind 75·의도된 접근법)입니다.
  */
 export function visibleProblems(
   repository: RepositorySnapshot,
@@ -118,6 +137,9 @@ export function visibleProblems(
       formatProblemTitle(problem.slug),
       difficultyLabel(problem.difficulty),
       week,
+      ...problem.categories,
+      ...problem.blindCategories,
+      problem.intendedApproach ?? '',
     ]
       .join(' ')
       .toLocaleLowerCase()

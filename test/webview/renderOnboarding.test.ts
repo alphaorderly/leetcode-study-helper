@@ -169,10 +169,10 @@ describe('webview onboarding', () => {
       expect(buttons.every(({ disabled }) => disabled)).toBe(true);
     });
 
-    it('keeps the six app regions so partial updates keep working', () => {
+    it('keeps the eight app regions so partial updates keep working', () => {
       const replaceChildren = vi.spyOn(root, 'replaceChildren');
       renderApp(root, withoutRepository('other'), ui, post);
-      expect(replaceChildren.mock.calls[0]).toHaveLength(6);
+      expect(replaceChildren.mock.calls[0]).toHaveLength(8);
     });
   });
 
@@ -263,7 +263,12 @@ describe('webview onboarding', () => {
       expect(submission?.querySelector('code.onboarding-command')?.textContent).toBe(
         'git remote set-url origin https://github.com/<내 아이디>/leetcode-study.git',
       );
-      expect(buttonLabels(submission!)).toEqual(['포크 만들기', '내 포크 클론', '다시 확인']);
+      expect(buttonLabels(submission!)).toEqual([
+        '복사',
+        '포크 만들기',
+        '내 포크 클론',
+        '다시 확인',
+      ]);
     });
 
     it('does not show the remote command for states it cannot fix', () => {
@@ -324,6 +329,23 @@ describe('webview onboarding', () => {
       expect(root.querySelector('.onboarding-details')).toBeNull();
       expect(root.textContent).toContain('포크가 아니라 제출할 수 없습니다');
       expect(root.querySelector('.settings-panel')).not.toBeNull();
+    });
+
+    it('hides the duplicate warning banner on the submission tab', () => {
+      ui.viewMode = 'submission';
+      renderApp(
+        root,
+        veteran({
+          status: 'unsupported',
+          owner: 'me',
+          repository: 'other',
+          originUrl: 'https://github.com/me/other.git',
+          reason: 'DaleStudy/leetcode-study에서 포크한 저장소가 아닙니다.',
+        }),
+        ui,
+        post,
+      );
+      expect(root.querySelector('.onboarding-warning')).toBeNull();
     });
   });
 });

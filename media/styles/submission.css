@@ -15,7 +15,25 @@
 
 .submission-view-title-group {
   display: grid;
-  gap: 2px;
+  gap: 3px;
+}
+
+.submission-view-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.submission-branch-badge {
+  padding: 1px 6px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 2px;
+  color: var(--vscode-foreground);
+  background: var(--ui-surface-muted);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.78em;
 }
 
 .submission-view-title,
@@ -34,29 +52,70 @@
 }
 
 .submission-view-actions {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 5px;
 }
 
 .submission-header-button {
+  flex: 1 1 108px;
   min-width: 0;
   padding: 4px 6px;
   font-size: 0.84em;
 }
 
-.submission-summary {
+.submission-preparation-card,
+.submission-merged-card {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--ui-border-strong);
+  border-radius: 2px;
+  background: var(--ui-surface);
+}
+
+.submission-merged-card {
+  border-color: var(--vscode-testing-iconPassed, #4f9d69);
+}
+
+.submission-card-title {
+  margin: 0;
+  font-size: 0.96em;
+  font-weight: 600;
+}
+
+.submission-card-text {
+  margin: 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.84em;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.submission-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.submission-card-actions button {
+  flex: 1 1 auto;
+}
+
+.submission-summary {
+  display: flex;
+  flex-wrap: wrap;
   border: 1px solid var(--ui-border);
   border-radius: 2px;
+  background: var(--ui-surface);
 }
 
 .submission-summary-item {
   display: grid;
+  flex: 1 1 60px;
   gap: 1px;
   min-width: 0;
-  padding: 5px 2px;
+  padding: 6px 4px;
   text-align: center;
 }
 
@@ -66,14 +125,22 @@
 
 .submission-summary-count {
   color: var(--vscode-foreground);
-  font-size: 0.9em;
+  font-size: 0.92em;
   font-weight: 650;
+}
+
+.submission-summary-item.conflict .submission-summary-count {
+  color: var(--vscode-errorForeground);
+}
+
+.submission-summary-item.merged .submission-summary-count {
+  color: var(--vscode-testing-iconPassed, #4f9d69);
 }
 
 .submission-summary-label {
   overflow: hidden;
   color: var(--vscode-descriptionForeground);
-  font-size: 0.68em;
+  font-size: 0.72em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -136,6 +203,11 @@
   background: var(--ui-surface-muted);
 }
 
+.submission-node.is-next .submission-node-body {
+  border-color: var(--vscode-focusBorder, var(--ui-border-strong));
+  background: var(--ui-surface);
+}
+
 .submission-node-header {
   display: grid;
   gap: 2px;
@@ -177,6 +249,60 @@
   white-space: nowrap;
 }
 
+.submission-file-interactive {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  overflow: visible;
+  padding: 1px 2px 1px 13px;
+}
+
+.submission-file-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 22px;
+  padding: 2px 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  color: var(--vscode-foreground);
+  background: transparent;
+  font-family: var(--vscode-editor-font-family);
+  font-size: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.submission-file-link:hover:not(:disabled) {
+  background: var(--ui-surface-hover);
+  text-decoration: underline;
+}
+
+.submission-file-unstage {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  border: 1px solid var(--ui-border);
+  border-radius: 2px;
+  color: var(--vscode-descriptionForeground);
+  background: transparent;
+  cursor: pointer;
+}
+
+.submission-file-unstage:hover:not(:disabled) {
+  color: var(--vscode-errorForeground, #f14c4c);
+  border-color: currentColor;
+}
+
 .submission-file::before {
   position: absolute;
   top: 50%;
@@ -185,6 +311,25 @@
   height: 1px;
   background: var(--ui-border-strong);
   content: '';
+}
+
+.submission-commit-form {
+  display: grid;
+  gap: 6px;
+}
+
+.submission-commit-meta {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: space-between;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.74em;
+}
+
+.submission-commit-counter {
+  flex: 0 0 auto;
+  font-family: var(--vscode-editor-font-family, monospace);
 }
 
 .submission-action-button {
@@ -217,10 +362,6 @@
 }
 
 @media (max-width: 260px) {
-  .submission-summary {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .submission-summary-item + .submission-summary-item {
     border-left: 0;
   }

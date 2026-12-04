@@ -61,7 +61,7 @@ window.addEventListener('message', (event: MessageEvent<ExtensionToWebviewMessag
       renderer?.updateCurrentProblem(event.data.currentProblem);
       break;
     case 'busy':
-      renderer?.updateBusy(event.data.value);
+      renderer?.updateBusy(event.data.value, event.data.label);
       break;
     case 'telemetryState':
       if (state) {

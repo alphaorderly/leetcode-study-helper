@@ -18,10 +18,15 @@ export interface UiState {
   unpushedOnly: boolean;
   viewMode: ViewMode;
   busy: boolean;
+  busyLabel?: string;
   submissionRepository?: string;
   commitMessages?: Record<string, string>;
   settingsOpen?: boolean;
+  pendingSettingsClose?: boolean;
   onboardingCollapsed?: boolean;
+  collapsedGroups?: Record<string, boolean>;
+  selectedCandidates?: Record<string, string>;
+  openDetails?: Record<string, boolean>;
 }
 
 /** 확장 호스트로 타입이 지정된 사용자 명령을 보내는 함수 계약입니다. */

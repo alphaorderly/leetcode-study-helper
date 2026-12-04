@@ -3,10 +3,21 @@ import { actionButton } from '../components/controls';
 import { element } from '../components/dom';
 import type { ViewContext } from '../state/viewTypes';
 
+/** 입력 중인 닉네임과 선택 언어에 맞는 풀이 파일명 예시 문구를 반환합니다. */
+function filenamePreview(
+  nickname: string,
+  languageId: string,
+  languages: ViewContext['state']['languages'],
+): string {
+  const trimmed = nickname.trim() || 'study-user';
+  const extension = languages.find(({ id }) => id === languageId)?.extension ?? 'py';
+  return `파일명 예시: two-sum/${trimmed}.${extension} (대소문자 구분)`;
+}
+
 /**
  * 호스트 스냅샷으로 설정 폼을 초기화하고 제출 시 saveSettings 메시지를 보냅니다.
  * 닉네임이 없으면 항상 펼치고, 설정된 뒤에는 현재 값을 요약한 접힌 패널로 보여 줍니다.
- * 펼침 여부는 ui.settingsOpen에 보관해 상태 갱신으로 다시 그려도 유지하며 적용 후에는 접습니다.
+ * 펼침 여부는 ui.settingsOpen에 보관해 상태 갱신으로 다시 그려도 유지하며 저장 완료 후 접습니다.
  * 실제 설정 검증·저장·저장소 재탐색은 호스트가 담당하며, ui.busy는 입력·버튼의 진행 표시용입니다.
  */
 export function renderSettings({ state, ui, post }: ViewContext): HTMLElement {
@@ -46,12 +57,28 @@ export function renderSettings({ state, ui, post }: ViewContext): HTMLElement {
   const languageSelect = element('select', 'select-input');
   languageSelect.id = 'preferred-language';
   languageSelect.name = 'preferredLanguage';
-  for (const language of state.languages) {
-    const option = element('option', undefined, `${language.label} (.${language.extension})`);
-    option.value = language.id;
-    option.selected = language.id === state.preferredLanguage;
+  for (const item of state.languages) {
+    const option = element('option', undefined, `${item.label} (.${item.extension})`);
+    option.value = item.id;
+    option.selected = item.id === state.preferredLanguage;
     languageSelect.append(option);
   }
+
+  const preview = element(
+    'p',
+    'settings-preview',
+    filenamePreview(nicknameInput.value, languageSelect.value, state.languages),
+  );
+  /** 입력 중인 닉네임·언어에 따라 파일명 예시를 즉시 갱신합니다. */
+  const updatePreview = () => {
+    preview.textContent = filenamePreview(
+      nicknameInput.value,
+      languageSelect.value,
+      state.languages,
+    );
+  };
+  nicknameInput.addEventListener('input', updatePreview);
+  languageSelect.addEventListener('change', updatePreview);
 
   const applyButton = actionButton({
     className: 'primary-button',
@@ -60,21 +87,29 @@ export function renderSettings({ state, ui, post }: ViewContext): HTMLElement {
     disabled: ui.busy,
   });
 
-  form.append(nicknameLabel, nicknameInput, languageLabel, languageSelect, applyButton);
+  form.append(nicknameLabel, nicknameInput, languageLabel, languageSelect, preview, applyButton);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     if (!form.reportValidity()) {
       return;
     }
-    ui.settingsOpen = false;
-    panel.open = false;
+    ui.pendingSettingsClose = true;
     post({
       type: 'saveSettings',
       nickname: nicknameInput.value,
       preferredLanguage: languageSelect.value,
     });
   });
-  panel.append(form, renderTelemetrySettings({ state, ui, post }));
+
+  const extras = element('div', 'settings-extras');
+  const pythonButton = actionButton({
+    className: 'secondary-button settings-link-button',
+    label: 'Python 실행 경로 설정',
+    title: 'VS Code 설정에서 leetcodeStudyHelper.pythonExecutable을 엽니다.',
+    onClick: () => post({ type: 'openPythonSettings' }),
+  });
+  extras.append(renderTelemetrySettings({ state, ui, post }), pythonButton);
+  panel.append(form, extras);
   return panel;
 }
 
@@ -93,7 +128,7 @@ function telemetryUnavailableReason(state: TelemetrySettingsSnapshot): string {
   }
 }
 
-/** 닉네임 검증·적용 버튼과 독립적인 사용 통계 동의 영역을 만듭니다. */
+/** 닉네임 검증·적용 버튼과 독립적으로 즉시 저장되는 사용 통계 동의 영역을 만듭니다. */
 function renderTelemetrySettings({ state, post }: ViewContext): HTMLElement {
   const section = element('section', 'telemetry-settings');
   section.setAttribute('aria-label', '사용 통계 설정');
@@ -106,7 +141,12 @@ function renderTelemetrySettings({ state, post }: ViewContext): HTMLElement {
     post({ type: 'setTelemetryEnabled', enabled: checkbox.checked });
   });
   label.append(checkbox, element('span', undefined, '사용 통계'));
-  section.append(label);
+  const hint = element(
+    'span',
+    'telemetry-hint',
+    '익명 기능 사용 기록만 수집하며 즉시 저장됩니다. (코드·닉네임 제외)',
+  );
+  section.append(label, hint);
   updateTelemetrySettings(section, state.telemetry ?? { enabled: false, effectiveEnabled: false });
   return section;
 }
@@ -133,4 +173,12 @@ export function updateSettingsBusy(root: HTMLElement, busy: boolean): void {
   if (!apply) return;
   apply.disabled = busy;
   apply.textContent = busy ? '적용 중…' : '적용';
+}
+
+/** 설정 저장 완료 후 패널이 열려 있으면 닫고 상태를 동기화합니다. */
+export function closeSettingsPanel(root: HTMLElement): void {
+  const panel = root.querySelector<HTMLDetailsElement>('.settings-panel');
+  if (panel) {
+    panel.open = false;
+  }
 }

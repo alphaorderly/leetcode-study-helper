@@ -94,8 +94,11 @@ export function summaryForStatuses(
     working: 0,
     staged: 0,
     pushNeeded: 0,
+    prNeeded: 0,
     prPending: 0,
+    syncNeeded: 0,
     merged: 0,
+    conflict: 0,
     unknown: 0,
   };
   for (const status of statuses.values()) {
@@ -111,15 +114,22 @@ export function summaryForStatuses(
         summary.pushNeeded += 1;
         break;
       case 'pr-needed':
+        summary.prNeeded = (summary.prNeeded ?? 0) + 1;
+        break;
       case 'pr-open':
-      case 'sync-needed':
         summary.prPending += 1;
+        break;
+      case 'sync-needed':
+        summary.syncNeeded = (summary.syncNeeded ?? 0) + 1;
         break;
       case 'merged':
         summary.merged += 1;
         break;
-      case 'checking':
       case 'conflict':
+        summary.conflict = (summary.conflict ?? 0) + 1;
+        summary.unknown += 1;
+        break;
+      case 'checking':
       case 'unknown':
         summary.unknown += 1;
         break;

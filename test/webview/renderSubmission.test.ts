@@ -181,7 +181,7 @@ describe('webview submission', () => {
 
     expect(root.textContent).toContain('GitHub으로 로그인하면');
     const button = [...root.querySelectorAll<HTMLButtonElement>('button')].find(
-      ({ textContent }) => textContent === 'GitHub으로 로그인',
+      ({ textContent }) => textContent === 'GitHub 로그인',
     );
     expect(button).toBeDefined();
     button?.click();
@@ -211,7 +211,7 @@ describe('webview submission', () => {
     expect(root.textContent).toContain('네트워크 오류');
     expect(
       [...root.querySelectorAll('button')].some(
-        ({ textContent }) => textContent === 'GitHub으로 로그인',
+        ({ textContent }) => textContent === 'GitHub 로그인',
       ),
     ).toBe(false);
   });
@@ -623,5 +623,66 @@ describe('webview submission', () => {
       operationId: 'operation-id',
       action: 'cancel',
     });
+  });
+
+  it('shows the branch badge, highlights only the next primary step, and supports form commit and inline unstage', () => {
+    const post = vi.fn();
+    ui.viewMode = 'submission';
+    const state = submissionSnapshot();
+    renderApp(root, state, ui, post);
+
+    expect(root.querySelector('.submission-branch-badge')?.textContent).toBe('main');
+
+    const commitButton = root.querySelector<HTMLButtonElement>('.staged .submission-action-button');
+    const prButton = root.querySelector<HTMLButtonElement>(
+      '.pull-request .submission-action-button',
+    );
+    expect(commitButton?.classList.contains('primary-button')).toBe(true);
+    expect(prButton?.classList.contains('primary-button')).toBe(false);
+
+    const form = root.querySelector<HTMLFormElement>('.submission-commit-form')!;
+    const input = root.querySelector<HTMLInputElement>('.submission-commit-input')!;
+    input.value = '[CaseUser] WEEK 01';
+    input.dispatchEvent(new Event('input'));
+    form.dispatchEvent(new Event('submit', { cancelable: true }));
+    expect(post).toHaveBeenCalledWith({
+      type: 'commitActiveWeek',
+      rootUri: 'file:///study-a',
+      message: '[CaseUser] WEEK 01',
+    });
+
+    const stagedOpen = root.querySelector<HTMLButtonElement>('.staged .submission-file-link');
+    stagedOpen?.click();
+    expect(post).toHaveBeenCalledWith({
+      type: 'openSolution',
+      uri: 'file:///study-a/two-sum/CaseUser.ts',
+    });
+
+    const unstageButton = root.querySelector<HTMLButtonElement>('.staged .submission-file-unstage');
+    unstageButton?.click();
+    expect(post).toHaveBeenCalledWith({
+      type: 'unstageSolution',
+      uri: 'file:///study-a/two-sum/CaseUser.ts',
+    });
+  });
+
+  it('omits the submission summary when all status counts are zero', () => {
+    ui.viewMode = 'submission';
+    const state = submissionSnapshot();
+    state.repositories[0]!.submission!.summary = {
+      working: 0,
+      staged: 0,
+      pushNeeded: 0,
+      prNeeded: 0,
+      prPending: 0,
+      merged: 0,
+      syncNeeded: 0,
+      conflict: 0,
+      unknown: 0,
+    };
+
+    renderApp(root, state, ui, vi.fn());
+
+    expect(root.querySelector('.submission-summary')).toBeNull();
   });
 });

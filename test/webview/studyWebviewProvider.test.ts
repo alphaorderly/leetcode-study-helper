@@ -26,9 +26,10 @@ function eventSource<T>() {
 /** 실제 VS Code와 통계 요청 없이 웹뷰 메시지 경계를 구성합니다. */
 async function createProvider(withTelemetry = true) {
   const showErrorMessage = vi.fn(async () => undefined);
+  const showInformationMessage = vi.fn(async () => undefined);
   vi.doMock('vscode', () => ({
     Uri: { joinPath: (_base: unknown, ...parts: string[]) => parts.join('/') },
-    window: { showErrorMessage },
+    window: { showErrorMessage, showInformationMessage },
   }));
   const { StudyWebviewProvider } = await import('../../src/webview/host/studyWebviewProvider.js');
   const changes = eventSource<ExtensionSnapshot>();
@@ -39,6 +40,10 @@ async function createProvider(withTelemetry = true) {
     currentSnapshot: snapshot,
     getState: vi.fn(async () => snapshot),
     saveSettings: vi.fn(async () => {}),
+    fixAllSolutions: vi.fn(async () => ({ checked: 3, fixed: 2, ignored: 1 })),
+    commitActiveWeek: vi.fn(async () => ({ fixedLineEndings: 0 })),
+    cancelCurrentRun: vi.fn(),
+    openPythonSettings: vi.fn(async () => {}),
     handleOnboardingAction: vi.fn(async () => {}),
     onDidChange: changes.event,
     onDidChangeCurrentProblem: currentChanges.event,
@@ -89,6 +94,7 @@ async function createProvider(withTelemetry = true) {
     observe,
     postMessage,
     showErrorMessage,
+    showInformationMessage,
     send: (message: unknown) => receive?.(message),
   };
 }
@@ -241,6 +247,99 @@ describe('StudyWebviewProvider onboarding messages', () => {
     harness.controller.handleOnboardingAction.mockRejectedValueOnce(new Error('클론 실패'));
     harness.send({ type: 'onboarding', action: 'cloneRepository' });
     await vi.waitFor(() => expect(harness.showErrorMessage).toHaveBeenCalledWith('클론 실패'));
+    harness.provider.dispose();
+  });
+});
+
+describe('StudyWebviewProvider actions and busy ref-counting', () => {
+  it('runs fixAllSolutions with busy label and reports summary toast', async () => {
+    const harness = await createProvider(false);
+    harness.send({ type: 'fixAllSolutions' });
+
+    await vi.waitFor(() => {
+      expect(harness.showInformationMessage).toHaveBeenCalledWith(
+        '파일 끝 줄 정리 완료: 2개 수정, 1개 통과, 1개 제외',
+      );
+    });
+    expect(harness.postMessage).toHaveBeenCalledWith({
+      type: 'busy',
+      value: true,
+      label: '파일 끝 줄을 정리하는 중…',
+    });
+    expect(harness.postMessage).toHaveBeenCalledWith({ type: 'busy', value: false });
+    harness.provider.dispose();
+  });
+
+  it('shows a notification when commitActiveWeek auto-fixes missing trailing newlines', async () => {
+    const harness = await createProvider(false);
+    harness.controller.commitActiveWeek.mockResolvedValueOnce({ fixedLineEndings: 2 });
+    harness.send({
+      type: 'commitActiveWeek',
+      rootUri: 'file:///study-a',
+      message: '[CaseUser] WEEK 01',
+    });
+
+    await vi.waitFor(() => {
+      expect(harness.showInformationMessage).toHaveBeenCalledWith(
+        '커밋 완료: 풀이 파일 2개의 끝 줄을 자동으로 정리했습니다.',
+      );
+    });
+    harness.provider.dispose();
+  });
+
+  it('forwards cancelCurrentRun and openPythonSettings without busy overlays', async () => {
+    const harness = await createProvider(false);
+    harness.send({ type: 'cancelCurrentRun' });
+    harness.send({ type: 'openPythonSettings' });
+
+    await vi.waitFor(() => expect(harness.controller.openPythonSettings).toHaveBeenCalledTimes(1));
+    expect(harness.controller.cancelCurrentRun).toHaveBeenCalledTimes(1);
+    expect(harness.postMessage.mock.calls.every(([message]) => message.type !== 'busy')).toBe(true);
+    harness.provider.dispose();
+  });
+
+  it('keeps busy active until all concurrent operations settle', async () => {
+    const harness = await createProvider(false);
+    let resolveFirst!: () => void;
+    let resolveSecond!: () => void;
+    harness.controller.saveSettings.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (resolveFirst = resolve)),
+    );
+    harness.controller.fixAllSolutions.mockImplementationOnce(
+      () =>
+        new Promise<{ checked: number; fixed: number; ignored: number }>((resolve) => {
+          resolveSecond = () => resolve({ checked: 0, fixed: 0, ignored: 0 });
+        }),
+    );
+
+    harness.send({ type: 'saveSettings', nickname: 'Alice', preferredLanguage: 'python3' });
+    harness.send({ type: 'fixAllSolutions' });
+
+    await vi.waitFor(() => {
+      expect(harness.controller.saveSettings).toHaveBeenCalledTimes(1);
+      expect(harness.controller.fixAllSolutions).toHaveBeenCalledTimes(1);
+      expect(harness.postMessage).toHaveBeenCalledWith({
+        type: 'busy',
+        value: true,
+        label: '파일 끝 줄을 정리하는 중…',
+      });
+    });
+
+    resolveSecond();
+    await vi.waitFor(() => {
+      expect(harness.showInformationMessage).toHaveBeenCalledWith('정리할 풀이 파일이 없습니다.');
+    });
+    expect(harness.postMessage).not.toHaveBeenCalledWith({ type: 'busy', value: false });
+    expect(harness.postMessage).toHaveBeenLastCalledWith({
+      type: 'busy',
+      value: true,
+      label: '설정을 적용하는 중…',
+    });
+
+    resolveFirst();
+    await vi.waitFor(() => {
+      expect(harness.postMessage).toHaveBeenLastCalledWith({ type: 'busy', value: false });
+    });
     harness.provider.dispose();
   });
 });

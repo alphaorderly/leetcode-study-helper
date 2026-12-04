@@ -241,7 +241,7 @@ export class TelemetryService implements vscode.Disposable, UsageRecorder {
     }
   }
 
-  /** 명시 선택이 없을 때 모달로 안내하며 거절·닫기는 false로 저장합니다. 설정 삭제 시 다시 안내합니다. */
+  /** 명시 선택이 없을 때 비차단 알림으로 안내하며 거절·닫기는 false로 저장합니다. 설정 삭제 시 다시 안내합니다. */
   private async maybePrompt(): Promise<void> {
     const configured = vscode.workspace
       .getConfiguration(CONFIGURATION)
@@ -264,12 +264,7 @@ export class TelemetryService implements vscode.Disposable, UsageRecorder {
     try {
       const settingsRevision = this.settingsRevision;
       const choice = await vscode.window.showInformationMessage(
-        '사용 통계 수집에 동의하시겠습니까?',
-        {
-          modal: true,
-          detail:
-            '확장 개선을 위해 무작위 설치 식별자와 기능·문제·주차·언어·실행 결과를 PostHog(US)에 보냅니다. 닉네임·코드·파일 경로·저장소 주소는 보내지 않습니다. VS Code 사용 통계가 꺼져 있으면 동의해도 전송하지 않습니다. 설정에서 언제든 끌 수 있습니다.',
-        },
+        '확장 개선을 위해 익명 사용 통계(무작위 설치 식별자, 기능·문제·주차·언어·실행 결과)를 PostHog(US)에 보내는 데 동의하시겠습니까? 닉네임·코드·파일 경로·저장소 주소는 보내지 않으며, VS Code 사용 통계가 꺼져 있으면 동의해도 전송하지 않습니다.',
         '동의',
         '수집하지 않음',
       );

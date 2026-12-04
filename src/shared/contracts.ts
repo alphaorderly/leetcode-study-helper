@@ -147,8 +147,11 @@ export interface SubmissionSummary {
   working: number;
   staged: number;
   pushNeeded: number;
+  prNeeded?: number;
   prPending: number;
+  syncNeeded?: number;
   merged: number;
+  conflict?: number;
   unknown: number;
 }
 
@@ -361,6 +364,11 @@ export interface LineLintFixResult {
   ignored: number;
 }
 
+/** 주차 커밋 실행 시 자동 정리된 풀이 파일 수를 포함한 결과입니다. */
+export interface CommitActiveWeekResult {
+  fixedLineEndings: number;
+}
+
 /**
  * 온보딩 카드에서 요청하는 동작입니다. openFolder는 폴더 선택 대화상자, cloneRepository는 내 포크 클론,
  * openForkPage는 공식 저장소의 포크 페이지, openNestedFolder는 target으로 지정한 하위 저장소 열기,
@@ -378,12 +386,15 @@ export type WebviewToExtensionMessage =
   | { type: 'ready' }
   | { type: 'saveSettings'; nickname: string; preferredLanguage: string }
   | { type: 'setTelemetryEnabled'; enabled: boolean }
+  | { type: 'fixAllSolutions' }
   | { type: 'openSolution'; uri: string }
   | { type: 'openOtherSolution'; rootUri: string; slug: string }
   | { type: 'openProblem'; slug: string }
   | { type: 'openAnswer'; rootUri: string; slug: string }
   | { type: 'loadCurrentProblem' }
   | { type: 'runCurrentSolution'; candidateId: string }
+  | { type: 'cancelCurrentRun' }
+  | { type: 'openPythonSettings' }
   | { type: 'deleteSolution'; uri: string }
   | { type: 'createSolution'; rootUri: string; slug: string }
   | { type: 'stageSolution'; uri: string }
@@ -405,7 +416,7 @@ export type ExtensionToWebviewMessage =
   | { type: 'state'; state: ExtensionSnapshot }
   | { type: 'currentProblem'; currentProblem?: CurrentProblemSnapshot }
   | { type: 'telemetryState'; state: TelemetrySettingsSnapshot }
-  | { type: 'busy'; value: boolean };
+  | { type: 'busy'; value: boolean; label?: string };
 
 /** 다음 주차 준비에서 사용자가 실행할 수 있는 복구 작업입니다. */
 export type PreparationAction =

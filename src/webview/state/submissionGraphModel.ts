@@ -197,6 +197,38 @@ export function pullRequestStatusLabel(status: PullRequestSnapshot['status']): s
   }
 }
 
+/** 타임라인에서 지금 가장 우선 수행해야 할 다음 제출 단계입니다. */
+export type PrimarySubmissionStep = 'commit' | 'push' | 'pullRequest';
+
+/** 현재 제출 상태에서 시각적으로 가장 강조할 다음 실행 단계를 선택합니다. */
+export function nextPrimaryStep(
+  submission: RepositorySubmissionSnapshot,
+  facts: SubmissionGraphFacts,
+): PrimarySubmissionStep {
+  if (submission.stagedFiles.length > 0 && !facts.blocked && !facts.remoteUnavailable) {
+    return 'commit';
+  }
+  if (facts.hasUnpushed && !facts.blocked && !facts.remoteUnavailable) {
+    return 'push';
+  }
+  return 'pullRequest';
+}
+
+/** 원격 쓰기 버튼이 비활성화된 이유를 안내 문구로 반환합니다. */
+function remoteWriteDisabledReason(
+  submission: RepositorySubmissionSnapshot,
+  facts: SubmissionGraphFacts,
+  actionName: string,
+): string | undefined {
+  if (facts.remoteUnavailable) {
+    return `GitHub 원격 상태를 확인한 뒤 ${actionName}할 수 있습니다.`;
+  }
+  if (facts.blocked) {
+    return submission.blockedReason ?? '제출 차단 사유를 먼저 해결해 주세요.';
+  }
+  return undefined;
+}
+
 /** PR 열기 또는 작성 화면 버튼의 활성 조건을 계산합니다. */
 export function pullRequestAction(
   submission: RepositorySubmissionSnapshot,
@@ -204,29 +236,53 @@ export function pullRequestAction(
   ui: UiState,
 ): GraphAction {
   const existing = facts.pullRequest;
+  if (existing) {
+    return {
+      label: 'GitHub에서 열기',
+      disabled: ui.busy,
+    };
+  }
+  const disabled = remoteWriteDisabled(
+    ui,
+    facts,
+    facts.hasUnpushed || submission.forkFiles.length === 0,
+  );
+  const title = facts.hasUnpushed
+    ? '로컬 커밋을 origin에 먼저 push해 주세요.'
+    : (remoteWriteDisabledReason(submission, facts, 'PR을 작성') ??
+      (submission.forkFiles.length === 0
+        ? 'origin에 반영된 풀이 파일이 있으면 PR을 만들 수 있습니다.'
+        : undefined));
   return {
-    label: existing ? 'GitHub에서 열기' : 'PR 작성 화면 열기',
-    disabled: existing
-      ? ui.busy
-      : remoteWriteDisabled(ui, facts, facts.hasUnpushed || submission.forkFiles.length === 0),
-    title: !existing && facts.hasUnpushed ? '로컬 커밋을 origin에 먼저 push해 주세요.' : undefined,
+    label: 'PR 작성 화면 열기',
+    disabled,
+    title,
   };
 }
 
 /** origin push 버튼의 활성 조건을 계산합니다. */
-export function pushAction(facts: SubmissionGraphFacts, ui: UiState): GraphAction {
+export function pushAction(
+  submission: RepositorySubmissionSnapshot,
+  facts: SubmissionGraphFacts,
+  ui: UiState,
+): GraphAction {
   return {
     label: 'origin에 push',
     disabled: remoteWriteDisabled(ui, facts),
-    title: facts.remoteUnavailable ? 'GitHub 원격 상태를 확인한 뒤 push할 수 있습니다.' : undefined,
+    title: remoteWriteDisabledReason(submission, facts, 'push'),
   };
 }
 
 /** 주차 커밋 버튼의 활성 조건을 계산합니다. */
-export function commitAction(facts: SubmissionGraphFacts, ui: UiState): GraphAction {
+export function commitAction(
+  submission: RepositorySubmissionSnapshot,
+  facts: SubmissionGraphFacts,
+  ui: UiState,
+): GraphAction {
   return {
     label: '이 주차 커밋',
     disabled: remoteWriteDisabled(ui, facts),
+    title: remoteWriteDisabledReason(submission, facts, '커밋'),
   };
 }
 

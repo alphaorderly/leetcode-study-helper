@@ -14,7 +14,12 @@ import {
   type ProblemCardModel,
   type StageAction,
 } from '../state/problemCardModel';
-import { groupProblems, visibleProblems } from '../state/problemViewModel';
+import {
+  groupProblems,
+  hasActiveFilters,
+  problemProgress,
+  visibleProblems,
+} from '../state/problemViewModel';
 import type { ViewContext } from '../state/viewTypes';
 
 /**
@@ -38,7 +43,7 @@ function createStageButton(stage: StageAction, post: ViewContext['post']): HTMLB
   return button;
 }
 
-/** 대표 풀이 외에 다른 언어 풀이가 있을 때만 파일 선택 영역을 만듭니다. */
+/** 대표 풀이 외에 다른 언어 풀이가 있을 때만 파일 선택·스테이징·삭제 영역을 만듭니다. */
 function renderSolutionSection(
   model: ProblemCardModel,
   post: ViewContext['post'],
@@ -58,13 +63,15 @@ function renderSolutionSection(
   for (const file of extraSolutions) {
     const button = actionButton({
       className: 'solution-button',
-      label: file.extension,
-      title: `${file.name} 열기`,
+      title: `${file.name} 열기 · ${file.statusTitle}`,
       ariaLabel: `${file.name} 풀이 파일 열기`,
       disabled: file.disabled,
       stopPropagation: true,
       onClick: () => post({ type: 'openSolution', uri: file.uri }),
     });
+    const dot = element('span', `solution-file-dot ${file.gitClass}`);
+    dot.setAttribute('aria-hidden', 'true');
+    button.append(dot, element('span', undefined, file.extension));
     const item = element('span', 'solution-file-item');
     item.append(button);
     if (file.stage) {
@@ -72,6 +79,7 @@ function renderSolutionSection(
       stageButton.classList.add('solution-file-stage-button');
       item.append(stageButton);
     }
+    item.append(iconActionButton(file.delete, trashIcon(), post));
     buttons.append(item);
   }
   section.append(buttons);
@@ -108,7 +116,10 @@ function renderProblem(
 ): HTMLElement {
   const { post } = context;
   const model = problemCardModel(problem, repository, context);
-  const card = element('article', `problem-card ${model.completed ? 'completed' : 'incomplete'}`);
+  const card = element(
+    'article',
+    `problem-card ${model.completed ? 'completed' : 'incomplete'}${model.isCurrent ? ' is-current' : ''}`,
+  );
   const cardAction = actionButton({
     className: 'problem-card-action',
     ariaLabel: model.primary.ariaLabel,
@@ -129,6 +140,9 @@ function renderProblem(
 
   const heading = element('div', 'problem-heading');
   const badges = element('div', 'problem-badges');
+  if (model.isCurrent) {
+    badges.append(element('span', 'current-badge', '열림'));
+  }
   badges.append(element('span', `difficulty ${model.difficultyClassName}`, model.difficultyText));
   heading.append(element('h4', 'problem-title', model.title), badges);
   card.append(heading);
@@ -154,7 +168,11 @@ function renderProblem(
       `solution-git-status ${model.status.gitClass}`,
       model.status.gitLabel,
     );
-    status.append(element('span', 'file-icon'), gitStatus);
+    status.append(
+      element('span', 'file-icon'),
+      element('span', 'solution-extension-badge', model.status.extension),
+      gitStatus,
+    );
     actions.append(status);
   } else {
     const status = element('span', 'solution-status no-file');
@@ -176,12 +194,17 @@ function renderProblem(
   return card;
 }
 
+/** 저장소·분류 기준·그룹 라벨을 조합해 접힘 상태 저장 키를 만듭니다. */
+function groupCollapseKey(rootUri: string, groupBy: string, label: string): string {
+  return `${rootUri}\u0000${groupBy}\u0000${label}`;
+}
+
 /** 저장소의 문제를 현재 검색·필터·그룹 조건에 맞는 목록으로 렌더링합니다. */
 function renderRepository(
   repository: RepositorySnapshot,
   context: ViewContext,
   showTitle: boolean,
-): HTMLElement | undefined {
+): { element: HTMLElement; visibleCount: number } | undefined {
   const { state, ui } = context;
   const problems = visibleProblems(repository, state, ui);
   if (problems.length === 0) {
@@ -193,36 +216,94 @@ function renderRepository(
     section.append(element('h2', 'repository-title', repository.name));
   }
 
+  const collapsed = ui.collapsedGroups ?? (ui.collapsedGroups = {});
+  const searching = ui.query.trim().length > 0;
   const groups = groupProblems(problems, ui.groupBy);
   for (const { label, problems: grouped, kind } of groups) {
     const groupKind = ui.groupBy === 'week' ? 'week' : `difficulty-${kind ?? 'unknown'}`;
-    const group = element('section', `problem-group ${groupKind}`);
-    const groupHeader = element('div', 'group-header');
+    const group = element('details', `problem-group ${groupKind}`);
+    const key = groupCollapseKey(repository.rootUri, ui.groupBy, label);
+    group.open = searching || !collapsed[key];
+    group.addEventListener('toggle', () => {
+      if (!searching) {
+        collapsed[key] = !group.open;
+      }
+    });
+
+    const groupHeader = element('summary', 'group-header');
+    const progress = problemProgress(grouped, state);
     groupHeader.append(
       element('h3', 'group-title', label),
-      element('span', 'group-count', String(grouped.length)),
+      element('span', 'group-count', `${progress.completed}/${progress.total}`),
     );
-    group.append(groupHeader);
+    const body = element('div', 'problem-group-body');
     for (const problem of grouped) {
-      group.append(renderProblem(problem, repository, context));
+      body.append(renderProblem(problem, repository, context));
     }
+    group.append(groupHeader, body);
     section.append(group);
   }
-  return section;
+  return { element: section, visibleCount: problems.length };
 }
 
-/** 저장소별 문제 영역을 만들고 표시할 문제가 없으면 안내를 반환합니다. */
-export function renderProblemList(context: ViewContext): HTMLElement[] {
+/** 전체 진행률과 필터 적용 시 결과 수·초기화 버튼을 담은 요약 바를 만듭니다. */
+function renderListProgress(
+  context: ViewContext,
+  visibleCount: number,
+  onResetFilters?: () => void,
+): HTMLElement | undefined {
+  const allProblems = context.state.repositories.flatMap(({ problems }) => problems);
+  if (allProblems.length === 0) {
+    return undefined;
+  }
+  const { completed, total } = problemProgress(allProblems, context.state);
+  const filtered = hasActiveFilters(context.ui);
+  const bar = element('div', 'list-progress-bar');
+  const text = filtered
+    ? `완료 ${completed}/${total} · 표시 ${visibleCount}개`
+    : `완료 ${completed}/${total}`;
+  bar.append(element('span', 'list-progress-text', text));
+  if (filtered && onResetFilters) {
+    bar.append(
+      actionButton({
+        className: 'secondary-button list-reset-button',
+        label: '필터 초기화',
+        onClick: onResetFilters,
+      }),
+    );
+  }
+  return bar;
+}
+
+/** 저장소별 문제 영역을 만들고 표시할 문제가 없으면 안내와 필터 초기화를 반환합니다. */
+export function renderProblemList(
+  context: ViewContext,
+  onResetFilters?: () => void,
+): HTMLElement[] {
   const repositories: HTMLElement[] = [];
+  let visibleCount = 0;
   const showRepositoryTitle = context.state.repositories.length > 1;
   for (const repository of context.state.repositories) {
     const rendered = renderRepository(repository, context, showRepositoryTitle);
     if (rendered) {
-      repositories.push(rendered);
+      repositories.push(rendered.element);
+      visibleCount += rendered.visibleCount;
     }
   }
+  const progressBar = renderListProgress(context, visibleCount, onResetFilters);
   if (repositories.length === 0) {
-    repositories.push(element('p', 'empty-state', '현재 조건에 맞는 문제가 없습니다.'));
+    const empty = element('div', 'empty-state empty-state-box');
+    empty.append(element('p', 'empty-state-message', '현재 조건에 맞는 문제가 없습니다.'));
+    if (hasActiveFilters(context.ui) && onResetFilters) {
+      empty.append(
+        actionButton({
+          className: 'secondary-button',
+          label: '필터 초기화',
+          onClick: onResetFilters,
+        }),
+      );
+    }
+    return progressBar ? [progressBar, empty] : [empty];
   }
-  return repositories;
+  return progressBar ? [progressBar, ...repositories] : repositories;
 }

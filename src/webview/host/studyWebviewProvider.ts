@@ -43,12 +43,15 @@ const WEBVIEW_MESSAGE_TYPES: Record<WebviewToExtensionMessage['type'], true> = {
   ready: true,
   saveSettings: true,
   setTelemetryEnabled: true,
+  fixAllSolutions: true,
   openSolution: true,
   openOtherSolution: true,
   openProblem: true,
   openAnswer: true,
   loadCurrentProblem: true,
   runCurrentSolution: true,
+  cancelCurrentRun: true,
+  openPythonSettings: true,
   deleteSolution: true,
   createSolution: true,
   stageSolution: true,
@@ -99,6 +102,9 @@ function isWebviewMessage(value: unknown): value is WebviewToExtensionMessage {
 export class StudyWebviewProvider implements vscode.WebviewViewProvider, vscode.Disposable {
   private view: vscode.WebviewView | undefined;
   private readonly changeSubscriptions: vscode.Disposable[];
+  /** 진행 중인 작업별 안내 문구 스택입니다. 동시 실행 중 앞선 작업 종료로 busy가 풀리지 않게 관리합니다. */
+  private readonly busyOperations: Array<{ id: number; label?: string }> = [];
+  private nextBusyId = 1;
 
   /** 컨트롤러의 전체·현재 문제 변경을 웹뷰 메시지 전송에 연결합니다. */
   constructor(
@@ -143,15 +149,23 @@ export class StudyWebviewProvider implements vscode.WebviewViewProvider, vscode.
   }
 
   /**
-   * 보기 메뉴 명령으로 모든 풀이 파일 끝의 빈 줄을 보정하고 결과를 알립니다.
-   * 웹뷰 버튼과 같은 작업 중 표시를 사용하며 실패는 VS Code 오류 알림으로 표시합니다.
+   * 모든 풀이 파일 끝의 줄바꿈을 정리하고 결과를 알립니다.
+   * 웹뷰 버튼과 보기 메뉴·명령 팔레트 모두 같은 작업 중 표시를 사용하며 실패는 VS Code 오류 알림으로 표시합니다.
    */
   async fixAllSolutions(): Promise<void> {
     try {
-      const result = await this.withBusy(() => this.controller.fixAllSolutions());
+      const result = await this.withBusy(
+        () => this.controller.fixAllSolutions(),
+        '파일 끝 줄을 정리하는 중…',
+      );
+      if (result.checked === 0) {
+        await vscode.window.showInformationMessage('정리할 풀이 파일이 없습니다.');
+        return;
+      }
       const passed = result.checked - result.fixed;
+      const ignored = result.ignored > 0 ? `, ${result.ignored}개 제외` : '';
       await vscode.window.showInformationMessage(
-        `라인린트 수정 완료: ${result.fixed}개 수정, ${passed}개 통과, ${result.ignored}개 제외`,
+        `파일 끝 줄 정리 완료: ${result.fixed}개 수정, ${passed}개 통과${ignored}`,
       );
     } catch (error) {
       await vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
@@ -193,9 +207,13 @@ export class StudyWebviewProvider implements vscode.WebviewViewProvider, vscode.
           }
           break;
         case 'saveSettings':
-          await this.withBusy(() =>
-            this.controller.saveSettings(message.nickname, message.preferredLanguage),
+          await this.withBusy(
+            () => this.controller.saveSettings(message.nickname, message.preferredLanguage),
+            '설정을 적용하는 중…',
           );
+          break;
+        case 'fixAllSolutions':
+          await this.fixAllSolutions();
           break;
         case 'openSolution':
           await this.controller.openSolution(message.uri);
@@ -217,6 +235,12 @@ export class StudyWebviewProvider implements vscode.WebviewViewProvider, vscode.
         case 'runCurrentSolution':
           await this.controller.runCurrentSolution(message.candidateId);
           break;
+        case 'cancelCurrentRun':
+          this.controller.cancelCurrentRun();
+          break;
+        case 'openPythonSettings':
+          await this.controller.openPythonSettings();
+          break;
         case 'deleteSolution':
           await this.withBusy(() => this.controller.deleteSolution(message.uri));
           break;
@@ -224,44 +248,81 @@ export class StudyWebviewProvider implements vscode.WebviewViewProvider, vscode.
           await this.withBusy(() => this.controller.createSolution(message.rootUri, message.slug));
           break;
         case 'stageSolution':
-          await this.withBusy(() => this.controller.stageSolution(message.uri));
-          break;
-        case 'unstageSolution':
-          await this.withBusy(() => this.controller.unstageSolution(message.uri));
-          break;
-        case 'commitActiveWeek':
-          await this.withBusy(() =>
-            this.controller.commitActiveWeek(message.rootUri, message.message),
+          await this.withBusy(
+            () => this.controller.stageSolution(message.uri),
+            '커밋에 추가하는 중…',
           );
           break;
+        case 'unstageSolution':
+          await this.withBusy(
+            () => this.controller.unstageSolution(message.uri),
+            '커밋에서 빼는 중…',
+          );
+          break;
+        case 'commitActiveWeek': {
+          const result = await this.withBusy(
+            () => this.controller.commitActiveWeek(message.rootUri, message.message),
+            '커밋을 만드는 중…',
+          );
+          if (result?.fixedLineEndings) {
+            await vscode.window.showInformationMessage(
+              `커밋 완료: 풀이 파일 ${result.fixedLineEndings}개의 끝 줄을 자동으로 정리했습니다.`,
+            );
+          }
+          break;
+        }
         case 'pushActiveWeek':
-          await this.withBusy(() => this.controller.pushActiveWeek(message.rootUri));
+          await this.withBusy(
+            () => this.controller.pushActiveWeek(message.rootUri),
+            'origin에 push하는 중…',
+          );
           break;
         case 'openPullRequest':
           await this.controller.openPullRequest(message.rootUri);
           break;
         case 'syncFork':
-          await this.withBusy(() => this.controller.syncFork(message.rootUri));
+          await this.withBusy(
+            () => this.controller.syncFork(message.rootUri),
+            '포크를 동기화하는 중…',
+          );
           break;
         case 'discardOtherTrackedChanges':
-          await this.withBusy(() => this.controller.discardOtherTrackedChanges(message.rootUri));
+          await this.withBusy(
+            () => this.controller.discardOtherTrackedChanges(message.rootUri),
+            '변경 사항을 되돌리는 중…',
+          );
           break;
         case 'returnToMainAndSync':
-          await this.withBusy(() => this.controller.returnToMainAndSync(message.rootUri));
+          await this.withBusy(
+            () => this.controller.returnToMainAndSync(message.rootUri),
+            '다음 주차를 준비하는 중…',
+          );
           break;
         case 'prepareNextWeek':
-          await this.withBusy(() => this.controller.prepareNextWeek(message.rootUri));
+          await this.withBusy(
+            () => this.controller.prepareNextWeek(message.rootUri),
+            '다음 주차를 준비하는 중…',
+          );
           break;
         case 'preparationAction':
-          await this.withBusy(() =>
-            this.controller.preparationAction(message.rootUri, message.operationId, message.action),
+          await this.withBusy(
+            () =>
+              this.controller.preparationAction(
+                message.rootUri,
+                message.operationId,
+                message.action,
+              ),
+            '준비 작업을 처리하는 중…',
           );
           break;
         case 'refreshSubmission':
-          await this.withBusy(() => this.controller.refreshSubmission());
+          await this.withBusy(
+            () => this.controller.refreshSubmission(),
+            '제출 상태를 새로고침하는 중…',
+          );
           break;
         case 'signInGitHub':
-          await this.withBusy(() => this.controller.signInGitHub());
+          await this.withBusy(() => this.controller.signInGitHub(), 'GitHub에 로그인하는 중…');
           break;
         case 'onboarding':
           await this.withBusy(() =>
@@ -292,16 +353,32 @@ export class StudyWebviewProvider implements vscode.WebviewViewProvider, vscode.
   }
 
   /**
-   * 웹뷰에 작업 중 표시를 전달하고 finally에서 해제합니다. 작업 결과와 예외는 호출자에게 돌려줍니다.
-   * 이 플래그는 UI 안내이며 명령 큐나 동시 실행 잠금으로 사용하지 않습니다.
+   * 웹뷰에 작업 중 표시를 참조 카운트로 전달하고 마지막 작업 종료 시 해제합니다.
+   * 동시 실행 중 먼저 끝난 작업이 나머지 작업의 진행 표시를 조기 해제하지 않도록 보호합니다.
    */
-  private async withBusy<T>(action: () => Promise<T>): Promise<T> {
-    await this.post({ type: 'busy', value: true });
+  private async withBusy<T>(action: () => Promise<T>, label?: string): Promise<T> {
+    const id = this.nextBusyId++;
+    this.busyOperations.push({ id, label });
+    await this.postBusyState();
     try {
       return await action();
     } finally {
-      await this.post({ type: 'busy', value: false });
+      const index = this.busyOperations.findIndex((entry) => entry.id === id);
+      if (index !== -1) {
+        this.busyOperations.splice(index, 1);
+      }
+      await this.postBusyState();
     }
+  }
+
+  /** 활성 작업 스택을 기준으로 최신 busy 여부와 대표 안내 문구를 웹뷰에 전송합니다. */
+  private async postBusyState(): Promise<void> {
+    if (this.busyOperations.length === 0) {
+      await this.post({ type: 'busy', value: false });
+      return;
+    }
+    const label = [...this.busyOperations].reverse().find((entry) => entry.label)?.label;
+    await this.post(label ? { type: 'busy', value: true, label } : { type: 'busy', value: true });
   }
 
   /** 웹뷰가 있으면 메시지를 보내고 없으면 전송을 건너뜁니다. */
@@ -333,8 +410,8 @@ export class StudyWebviewProvider implements vscode.WebviewViewProvider, vscode.
     <title>리트코드 스터디 도우미</title>
   </head>
   <body>
-    <main id="app" aria-live="polite" aria-busy="true">
-      <div class="loading-state loading-state-page" role="status">
+    <main id="app" aria-busy="true">
+      <div class="loading-state loading-state-page" role="status" aria-live="polite">
         <span class="loading-spinner" aria-hidden="true"></span>
         <span class="loading-copy">
           <strong class="loading-title">스터디 데이터를 불러오는 중…</strong>

@@ -129,7 +129,7 @@ describe('Git primary-write observation', () => {
       run(() => {
         throw new Error('optional observer failed');
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ fixedLineEndings: 1 });
     expect(write).toHaveBeenCalledOnce();
     service.dispose();
   });

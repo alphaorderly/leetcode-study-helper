@@ -3,6 +3,7 @@ import type { ExtensionSnapshot } from '../../src/shared/contracts';
 import {
   currentProblemTabModel,
   hasRepositories,
+  lintActionModel,
   listChromeHidden,
 } from '../../src/webview/state/shellModel';
 import type { UiState } from '../../src/webview/state/viewTypes';
@@ -57,8 +58,42 @@ describe('shellModel', () => {
     ).toBe(false);
   });
 
-  it('hides list chrome on the submission tab', () => {
+  it('hides list chrome on non-list tabs (currentProblem and submission)', () => {
     expect(listChromeHidden(ui)).toBe(false);
+    expect(listChromeHidden({ ...ui, viewMode: 'currentProblem' })).toBe(true);
     expect(listChromeHidden({ ...ui, viewMode: 'submission' })).toBe(true);
+  });
+
+  it('computes lint button availability from trust, busy state, and eligible files', () => {
+    const withFiles = snapshot({
+      repositories: [
+        {
+          name: 'a',
+          rootUri: 'file:///a',
+          problems: [
+            {
+              slug: 'two-sum',
+              difficulty: 'Easy',
+              categories: [],
+              blindCategories: [],
+              completed: true,
+              hasOtherSolutions: false,
+              solutions: [
+                { name: 'CaseUser.py', uri: 'file:///a/two-sum/CaseUser.py', gitStatus: 'pushed' },
+                {
+                  name: 'CaseUser.go.md',
+                  uri: 'file:///a/two-sum/CaseUser.go.md',
+                  gitStatus: 'pushed',
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+    expect(lintActionModel(withFiles, ui)).toMatchObject({ disabled: false, count: 1 });
+    expect(lintActionModel({ ...withFiles, workspaceTrusted: false }, ui).disabled).toBe(true);
+    expect(lintActionModel(withFiles, { ...ui, busy: true }).disabled).toBe(true);
+    expect(lintActionModel(snapshot(), ui)).toMatchObject({ disabled: true, count: 0 });
   });
 });

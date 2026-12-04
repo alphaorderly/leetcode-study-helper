@@ -9,9 +9,21 @@ import { hasRepositories, listChromeHidden } from './state/shellModel';
 import type { PostMessage, UiState, ViewContext } from './state/viewTypes';
 import { CurrentProblemViewRenderer } from './views/currentProblemView';
 import { renderProblemList } from './views/problemListView';
-import { renderSettings, updateSettingsBusy, updateTelemetrySettings } from './views/settingsView';
+import {
+  closeSettingsPanel,
+  renderSettings,
+  updateSettingsBusy,
+  updateTelemetrySettings,
+} from './views/settingsView';
 import { renderOnboarding } from './views/onboardingView';
-import { renderControls, renderIssues, renderViewTabs } from './views/shellView';
+import {
+  renderBusyBanner,
+  renderControls,
+  renderIssues,
+  renderLintAction,
+  renderViewTabs,
+  type ControlsHandle,
+} from './views/shellView';
 import { renderSubmissionView } from './views/submissionView';
 
 export type { GroupingMode, StatusFilter } from './state/problemViewModel';
@@ -21,15 +33,18 @@ export type { PostMessage, UiState, ViewMode } from './state/viewTypes';
  * 브라우저에서 루트 DOM과 재사용 영역을 소유하는 렌더러입니다.
  * 전체 스냅샷은 관련 영역을 다시 그리고, 현재 문제 전용 메시지는 목록·제출 입력을 보존합니다.
  * UiState는 이벤트 핸들러와 공유하는 가변 객체이며 ExtensionSnapshot은 새 값으로 교체합니다.
- * 현재 문제 설명 DOM의 별도 재사용은 CurrentProblemViewRenderer에 위임합니다.
+ * 현재 문제 설명·러너 DOM의 별도 재사용은 CurrentProblemViewRenderer에 위임합니다.
  */
 export class WebviewRenderer {
-  private readonly settingsRegion = element('div', 'app-region app-settings-region');
   private readonly onboardingRegion = element('div', 'app-region app-notices-region');
-  private readonly controlsRegion = element('div', 'app-region app-controls-region');
+  private readonly settingsRegion = element('div', 'app-region app-settings-region');
+  private readonly lintRegion = element('div', 'app-region app-lint-region');
   private readonly tabsRegion = element('div', 'app-region app-tabs-region');
+  private readonly busyRegion = element('div', 'app-region app-busy-region');
+  private readonly controlsRegion = element('div', 'app-region app-controls-region');
   private readonly contentRegion = element('div', 'app-region app-content-region');
   private readonly issuesRegion = element('div', 'app-region app-issues-region');
+  private readonly controls: ControlsHandle;
   private readonly currentProblemView = new CurrentProblemViewRenderer();
   private state: ExtensionSnapshot | undefined;
   private settingsSignature: string | undefined;
@@ -40,12 +55,16 @@ export class WebviewRenderer {
     private readonly ui: UiState,
     private readonly post: PostMessage,
   ) {
-    this.controlsRegion.append(renderControls(ui, () => this.renderList()));
+    this.controls = renderControls(ui, () => this.renderList());
+    this.controlsRegion.append(this.controls.element);
+    this.contentRegion.id = 'app-content-panel';
     this.root.replaceChildren(
       this.onboardingRegion,
       this.settingsRegion,
-      this.controlsRegion,
+      this.lintRegion,
       this.tabsRegion,
+      this.busyRegion,
+      this.controlsRegion,
       this.contentRegion,
       this.issuesRegion,
     );
@@ -65,8 +84,15 @@ export class WebviewRenderer {
     if (!state.currentProblem && this.ui.viewMode === 'currentProblem') {
       this.ui.viewMode = 'list';
     }
+    if (this.ui.pendingSettingsClose && state.nickname) {
+      this.ui.pendingSettingsClose = false;
+      this.ui.settingsOpen = false;
+      closeSettingsPanel(this.settingsRegion);
+    }
     this.renderSettings();
+    this.renderLint();
     this.renderOnboarding();
+    this.renderBusyBanner();
     this.renderControlsVisibility();
     this.renderTabs();
     this.renderContent();
@@ -85,11 +111,19 @@ export class WebviewRenderer {
     this.state = { ...this.state, currentProblem };
     if (!currentProblem && this.ui.viewMode === 'currentProblem') {
       this.ui.viewMode = 'list';
+      this.renderOnboarding();
+      this.renderControlsVisibility();
+      this.renderTabs();
+      this.renderContent();
+      return;
     }
     this.renderTabs();
     if (this.ui.viewMode === 'currentProblem' && currentProblem) {
-      this.renderCurrentProblem(currentProblem);
-    } else if (this.ui.viewMode === 'list' && !currentProblem) {
+      const context = this.context();
+      if (context) {
+        this.renderCurrentProblem(currentProblem, context);
+      }
+    } else if (this.ui.viewMode === 'list' && !currentProblem && !this.contentRegion.firstChild) {
       this.renderList();
     }
   }
@@ -103,14 +137,21 @@ export class WebviewRenderer {
     updateTelemetrySettings(this.settingsRegion, telemetry);
   }
 
-  /** 작업 중 상태가 달라졌을 때 관련 컨트롤과 현재 화면을 다시 렌더링합니다. */
-  updateBusy(busy: boolean): void {
-    if (this.ui.busy === busy) {
+  /** 작업 중 상태가 달라졌을 때 관련 컨트롤과 진행 배너·현재 화면을 갱신합니다. */
+  updateBusy(busy: boolean, label?: string): void {
+    const nextLabel = busy ? label : undefined;
+    if (this.ui.busy === busy && this.ui.busyLabel === nextLabel) {
       return;
     }
+    if (!busy && this.ui.pendingSettingsClose) {
+      this.ui.pendingSettingsClose = false;
+    }
     this.ui.busy = busy;
+    this.ui.busyLabel = nextLabel;
     this.renderSettings();
+    this.renderLint();
     this.renderOnboarding();
+    this.renderBusyBanner();
     this.renderTabs();
     this.renderContent();
     this.updateBusyAttribute();
@@ -146,6 +187,14 @@ export class WebviewRenderer {
     updateSettingsBusy(this.settingsRegion, context.ui.busy);
   }
 
+  /** 저장소가 있을 때 파일 끝 줄 추가 외부 보조 버튼을 갱신합니다. */
+  private renderLint(): void {
+    const context = this.context();
+    this.lintRegion.replaceChildren(
+      ...(context && hasRepositories(this.state) ? [renderLintAction(context)] : []),
+    );
+  }
+
   /** 열린 폴더 종류와 시작 단계에 맞는 온보딩 안내를 갱신합니다. 상태가 없으면 비웁니다. */
   private renderOnboarding(): void {
     const context = this.context();
@@ -156,9 +205,15 @@ export class WebviewRenderer {
     );
   }
 
-  /** 저장소가 없으면 목록 검색·필터 컨트롤을 숨깁니다. */
+  /** 진행 중인 작업 안내 문구를 표시하거나 비웁니다. */
+  private renderBusyBanner(): void {
+    const banner = renderBusyBanner(this.ui);
+    this.busyRegion.replaceChildren(...(banner ? [banner] : []));
+  }
+
+  /** 저장소가 없거나 목록 탭이 아니면 목록 검색·필터 컨트롤을 숨깁니다. */
   private renderControlsVisibility(): void {
-    this.controlsRegion.hidden = !hasRepositories(this.state);
+    this.controlsRegion.hidden = !hasRepositories(this.state) || listChromeHidden(this.ui);
   }
 
   /** 현재 문제와 저장소 상태에 맞춰 탭 영역과 선택 동작을 갱신합니다. */
@@ -168,6 +223,8 @@ export class WebviewRenderer {
       ...(context && hasRepositories(this.state)
         ? [
             renderViewTabs(this.state?.currentProblem, context, () => {
+              this.renderOnboarding();
+              this.renderControlsVisibility();
               this.renderTabs();
               this.renderContent();
             }),
@@ -180,25 +237,35 @@ export class WebviewRenderer {
   private renderContent(): void {
     const context = this.context();
     if (!context || !hasRepositories(this.state)) {
+      this.contentRegion.removeAttribute('role');
       this.contentRegion.replaceChildren();
       return;
     }
-    const hideListChrome = listChromeHidden(this.ui);
-    this.controlsRegion.hidden = hideListChrome;
-    if (hideListChrome) {
+    this.contentRegion.setAttribute('role', 'tabpanel');
+    this.renderControlsVisibility();
+    if (this.ui.viewMode === 'submission') {
       this.contentRegion.replaceChildren(
         renderSubmissionView(context, () => {
+          this.renderOnboarding();
           this.renderTabs();
           this.renderContent();
         }),
       );
       return;
     }
-    this.controlsRegion.hidden = false;
     if (this.ui.viewMode === 'currentProblem' && context.state.currentProblem) {
-      this.renderCurrentProblem(context.state.currentProblem);
+      this.renderCurrentProblem(context.state.currentProblem, context);
       return;
     }
+    this.renderList();
+  }
+
+  /** 검색어와 필터 상태를 초기화하고 컨트롤과 목록을 함께 다시 그립니다. */
+  private resetFilters(): void {
+    this.ui.query = '';
+    this.ui.filter = 'all';
+    this.ui.unpushedOnly = false;
+    this.controls.sync();
     this.renderList();
   }
 
@@ -208,12 +275,12 @@ export class WebviewRenderer {
     if (!context || !hasRepositories(this.state) || this.ui.viewMode !== 'list') {
       return;
     }
-    this.contentRegion.replaceChildren(...renderProblemList(context));
+    this.contentRegion.replaceChildren(...renderProblemList(context, () => this.resetFilters()));
   }
 
   /** 현재 문제 렌더러가 보존한 본문·실행 영역을 콘텐츠 영역에 연결합니다. */
-  private renderCurrentProblem(currentProblem: CurrentProblemSnapshot): void {
-    this.contentRegion.replaceChildren(this.currentProblemView.render(currentProblem, this.post));
+  private renderCurrentProblem(currentProblem: CurrentProblemSnapshot, context: ViewContext): void {
+    this.contentRegion.replaceChildren(this.currentProblemView.render(currentProblem, context));
   }
 
   /** 루트별 탐색 오류를 안내 문구로 변환해 오류 영역을 갱신합니다. */

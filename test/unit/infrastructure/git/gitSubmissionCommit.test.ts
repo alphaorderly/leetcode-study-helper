@@ -449,4 +449,79 @@ describe('GitStatusService commit', () => {
     expect(repository.commit).not.toHaveBeenCalled();
     service.dispose();
   });
+
+  it('auto-adds a missing trailing newline and restages staged solutions before committing', async () => {
+    const repository = harness.repository as ReturnType<typeof createRepository>;
+    repository.state.indexChanges = [
+      change('two-sum/CaseUser.py'),
+      change('two-sum/CaseUser.go.md'),
+    ];
+    harness.readFile.mockResolvedValueOnce(new TextEncoder().encode('class Solution:\n    pass'));
+    const expected = [
+      {
+        name: 'CaseUser.py',
+        uri: 'file:///study/two-sum/CaseUser.py',
+        relativePath: 'two-sum/CaseUser.py',
+        slug: 'two-sum',
+        week: 1,
+      },
+      {
+        name: 'CaseUser.go.md',
+        uri: 'file:///study/two-sum/CaseUser.go.md',
+        relativePath: 'two-sum/CaseUser.go.md',
+        slug: 'two-sum',
+        week: 1,
+      },
+    ];
+    const service = new GitStatusService();
+
+    const result = await service.commit(
+      uri('file:///study') as never,
+      '[CaseUser] WEEK 01 Solutions',
+      expected,
+      expected,
+    );
+
+    expect(result).toEqual({ fixedLineEndings: 1 });
+    expect(harness.writeFile).toHaveBeenCalledTimes(1);
+    expect(new TextDecoder().decode(harness.writeFile.mock.calls[0]![1] as Uint8Array)).toBe(
+      'class Solution:\n    pass\n',
+    );
+    expect(repository.add).toHaveBeenCalledWith(['/study/two-sum/CaseUser.py']);
+    expect(repository.commit).toHaveBeenCalledOnce();
+    service.dispose();
+  });
+
+  it('aborts commit before modifying disk when a staged solution has unsaved editor changes', async () => {
+    const repository = harness.repository as ReturnType<typeof createRepository>;
+    repository.state.indexChanges = [change('two-sum/CaseUser.py')];
+    harness.textDocuments.push({
+      uri: uri('file:///study/two-sum/CaseUser.py'),
+      isDirty: true,
+      save: vi.fn(async () => true),
+    });
+    const expected = [
+      {
+        name: 'CaseUser.py',
+        uri: 'file:///study/two-sum/CaseUser.py',
+        relativePath: 'two-sum/CaseUser.py',
+        slug: 'two-sum',
+        week: 1,
+      },
+    ];
+    const service = new GitStatusService();
+
+    await expect(
+      service.commit(
+        uri('file:///study') as never,
+        '[CaseUser] WEEK 01 Solutions',
+        expected,
+        expected,
+      ),
+    ).rejects.toThrow('저장하지 않은 풀이 파일');
+
+    expect(harness.writeFile).not.toHaveBeenCalled();
+    expect(repository.commit).not.toHaveBeenCalled();
+    service.dispose();
+  });
 });

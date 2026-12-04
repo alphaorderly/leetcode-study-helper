@@ -402,20 +402,19 @@ describe('TelemetryService prompt and milestones', () => {
     },
   );
 
-  it('uses a short native modal title and puts the data policy in its detail', async () => {
+  it('uses a non-modal notification that includes the concise data policy', async () => {
     const { service } = createService();
     service.observe(snapshot(), { viewOpened: true });
     await settle();
     expect(mocks.prompt).toHaveBeenCalledExactlyOnceWith(
-      '사용 통계 수집에 동의하시겠습니까?',
-      { modal: true, detail: expect.stringContaining('무작위 설치 식별자') },
+      expect.stringContaining('무작위 설치 식별자'),
       '동의',
       '수집하지 않음',
     );
-    const options = mocks.prompt.mock.calls[0]?.[1] as { modal: boolean; detail: string };
-    expect(options.detail).toContain('PostHog(US)');
-    expect(options.detail).toContain('닉네임·코드·파일 경로·저장소 주소는 보내지 않습니다');
-    expect(options.detail).toContain('VS Code 사용 통계가 꺼져 있으면 동의해도 전송하지 않습니다');
+    const message = mocks.prompt.mock.calls[0]?.[0] as string;
+    expect(message).toContain('PostHog(US)');
+    expect(message).toContain('닉네임·코드·파일 경로·저장소 주소는 보내지 않으며');
+    expect(message).toContain('VS Code 사용 통계가 꺼져 있으면 동의해도 전송하지 않습니다');
   });
 
   it('ignores a legacy prompt-shown marker when no global choice exists', async () => {

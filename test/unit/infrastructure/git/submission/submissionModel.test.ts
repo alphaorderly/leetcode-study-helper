@@ -91,8 +91,11 @@ describe('submission status projection', () => {
       working: 2,
       staged: 1,
       pushNeeded: 1,
+      prNeeded: 0,
       prPending: 1,
+      syncNeeded: 0,
       merged: 1,
+      conflict: 1,
       unknown: 1,
     });
   });

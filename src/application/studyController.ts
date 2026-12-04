@@ -17,6 +17,7 @@ import { NO_WORKSPACE } from '../domain/workspace/classifyWorkspace';
 import { GITHUB_AUTH_PROVIDER, GITHUB_AUTH_SCOPES } from '../infrastructure/github/githubAuth';
 import { CANONICAL_FORK_URL, CANONICAL_REPOSITORY } from '../shared/canonicalRepository';
 import type {
+  CommitActiveWeekResult,
   OnboardingAction,
   PreparationAction,
   CurrentProblemSnapshot,
@@ -329,9 +330,31 @@ export class StudyController implements vscode.Disposable {
     await this.currentProblemSession.loadProblem();
   }
 
-  /** 현재 문제 세션에 지정 Python 후보의 테스트 실행을 요청합니다. */
-  async runCurrentSolution(candidateId: string): Promise<void> {
-    await this.currentProblemSession.run(candidateId);
+  /** 현재 문제 세션에 지정 Python 후보(생략 시 기본 후보)의 테스트 실행을 요청합니다. */
+  async runCurrentSolution(candidateId?: string): Promise<void> {
+    const resolvedId =
+      candidateId ??
+      (this.currentProblemSession.currentSnapshot &&
+      'selectedCandidateId' in this.currentProblemSession.currentSnapshot.runner
+        ? this.currentProblemSession.currentSnapshot.runner.selectedCandidateId
+        : undefined);
+    if (!resolvedId) {
+      throw new Error('실행할 Python 풀이를 먼저 열어 주세요.');
+    }
+    await this.currentProblemSession.run(resolvedId);
+  }
+
+  /** 진행 중인 로컬 Python 테스트 실행을 중단합니다. */
+  cancelCurrentRun(): void {
+    this.currentProblemSession.cancelCurrentRun();
+  }
+
+  /** Python 실행 파일 설정 항목을 VS Code 설정 화면에서 엽니다. */
+  async openPythonSettings(): Promise<void> {
+    await vscode.commands.executeCommand(
+      'workbench.action.openSettings',
+      `${CONFIGURATION_SECTION}.pythonExecutable`,
+    );
   }
 
   /**
@@ -425,6 +448,9 @@ export class StudyController implements vscode.Disposable {
       ...new Set(solutions.filter(({ name }) => !isIgnoredByLineLint(name)).map(({ uri }) => uri)),
     ].map((uri) => vscode.Uri.parse(uri));
     const result = await this.solutionFileService.fixLineEndings(eligibleUris);
+    if (result.fixed > 0) {
+      await this.repositoryRefreshSession.refreshGitStatuses(true);
+    }
     return {
       ...result,
       ignored: solutions.length - eligibleUris.length,
@@ -442,7 +468,7 @@ export class StudyController implements vscode.Disposable {
   }
 
   /** 활성 주차와 스테이징 상태를 확인해 커밋하고 성공하면 Git 표시 상태를 갱신합니다. */
-  async commitActiveWeek(rootUri: string, message: string): Promise<void> {
+  async commitActiveWeek(rootUri: string, message: string): Promise<CommitActiveWeekResult> {
     return this.submissionCommands.commitActiveWeek(rootUri, message);
   }
 

@@ -11,6 +11,7 @@ import {
   commitMessageKey,
   defaultCommitMessage,
   emptySyncAction,
+  nextPrimaryStep,
   pullRequestAction,
   pullRequestStatusLabel,
   pushAction,
@@ -19,21 +20,43 @@ import {
   submissionGraphLayout,
   submissionNoticeTexts,
   type GraphAction,
+  type PrimarySubmissionStep,
   type SubmissionGraphFacts,
 } from '../state/submissionGraphModel';
 import type { ViewContext } from '../state/viewTypes';
 import { weekTag } from '../../shared/studyWeek';
+
+const MAX_COMMIT_MESSAGE_LENGTH = 200;
 
 /** 제출 단계 DOM 생성에 공유할 저장소·제출 상태와 파생 플래그입니다. */
 interface SubmissionRenderContext extends ViewContext {
   repository: RepositorySnapshot;
   submission: RepositorySubmissionSnapshot;
   facts: SubmissionGraphFacts;
+  primaryStep: PrimarySubmissionStep;
+}
+
+/** 세부 파일 목록 `<details>`의 열림 상태를 UiState에 보존해 만듭니다. */
+function preservedPathDetails(
+  context: SubmissionRenderContext,
+  key: string,
+  summary: string,
+  paths: readonly string[],
+  defaultOpen = false,
+): HTMLElement {
+  const openMap = context.ui.openDetails ?? (context.ui.openDetails = {});
+  const open = key in openMap ? Boolean(openMap[key]) : defaultOpen;
+  return pathDetails(summary, paths, {
+    open,
+    onToggle: (next) => {
+      openMap[key] = next;
+    },
+  });
 }
 
 /**
  * 표시 모델이 결정한 레이아웃을 DOM으로 조립합니다. 타임라인은 PR → origin → 최신 커밋 →
- * 스테이징 순서입니다. 이 렌더 순서는 실제 Git 작업 순서와 다릅니다.
+ * 스테이징 순서이며 현재 수행해야 할 다음 단계 버튼만 Primary로 강조합니다.
  * 인증 배너·로컬 이력 경고는 원격 조회 실패 중에도 확보된 작업 정보를 보여주기 위해 함께 그립니다.
  */
 export function renderSubmissionGraph(
@@ -62,13 +85,20 @@ export function renderSubmissionGraph(
   }
 
   const facts = submissionGraphFacts(submission);
+  const primaryStep = nextPrimaryStep(submission, facts);
   /** 한 번 계산한 파생 플래그와 같은 저장소 스냅샷을 각 노드에 전달합니다. 노드별로 다른 상태를 읽지 않습니다. */
-  const renderContext: SubmissionRenderContext = { ...context, repository, submission, facts };
+  const renderContext: SubmissionRenderContext = {
+    ...context,
+    repository,
+    submission,
+    facts,
+    primaryStep,
+  };
   const auth = submissionAuthBanner(submission);
   if (auth) {
     graph.append(renderAuthBanner(auth.reason, auth.needsSignIn, context));
   }
-  appendSubmissionNotices(graph, submission);
+  appendSubmissionNotices(graph, renderContext);
 
   if (layout.type === 'empty-sync' || layout.type === 'empty-idle') {
     graph.append(renderEmptySubmission(renderContext, layout.type));
@@ -87,7 +117,7 @@ export function renderSubmissionGraph(
   graph.append(
     renderPullRequestNode(renderContext),
     renderOriginNode(renderContext),
-    ...renderCommitNodes(submission),
+    ...renderCommitNodes(renderContext),
   );
   const staged = renderStagedNode(renderContext);
   if (staged) {
@@ -108,7 +138,7 @@ function renderAuthBanner(
     region.append(
       graphButton({
         className: 'primary-button',
-        label: 'GitHub으로 로그인',
+        label: 'GitHub 로그인',
         disabled: ui.busy,
         onClick: () => post({ type: 'signInGitHub' }),
       }),
@@ -118,16 +148,16 @@ function renderAuthBanner(
 }
 
 /** 이력 조회 문제, 제출 차단 사유와 풀이 외 스테이징 경고를 그래프에 추가합니다. */
-function appendSubmissionNotices(
-  graph: HTMLElement,
-  submission: RepositorySubmissionSnapshot,
-): void {
+function appendSubmissionNotices(graph: HTMLElement, context: SubmissionRenderContext): void {
+  const { submission, repository } = context;
   for (const text of submissionNoticeTexts(submission)) {
     graph.append(element('p', 'issue submission-blocked', text));
   }
   if (submission.otherStagedFiles.length > 0) {
     graph.append(
-      pathDetails(
+      preservedPathDetails(
+        context,
+        `${repository.rootUri}:otherStaged`,
         `풀이 외 스테이징 파일 ${submission.otherStagedFiles.length}개`,
         submission.otherStagedFiles,
       ),
@@ -175,22 +205,20 @@ function renderEmptySubmission(
 }
 
 /** 동기화를 막는 파일 목록과 풀이 외 변경 되돌리기 동작을 표시합니다. */
-function renderBlockingTrackedFiles({
-  submission,
-  repository,
-  ui,
-  post,
-}: SubmissionRenderContext): HTMLElement | undefined {
+function renderBlockingTrackedFiles(context: SubmissionRenderContext): HTMLElement | undefined {
+  const { submission, repository, ui, post } = context;
   const model = blockingFilesModel(submission.blockingTrackedFiles);
   if (!model) {
     return undefined;
   }
   const region = element('div', 'submission-blocking-files');
   if (model.otherFiles.length > 0) {
-    const warning = pathDetails(
+    const warning = preservedPathDetails(
+      context,
+      `${repository.rootUri}:blockingOther`,
       `풀이 외 추적 파일 ${model.otherFiles.length}개`,
       model.otherFiles.map(({ relativePath }) => relativePath),
-      { open: true },
+      true,
     );
     warning.append(
       graphButton({
@@ -207,16 +235,18 @@ function renderBlockingTrackedFiles({
       element(
         'p',
         'issue',
-        '스테이징된 풀이는 문제 카드에서 커밋에 추가를 해제한 뒤 동기화할 수 있습니다.',
+        '스테이징된 풀이는 문제 카드 또는 커밋 준비 목록에서 뺀 뒤 동기화할 수 있습니다.',
       ),
     );
   }
   if (model.conflicts.length > 0) {
     region.append(
-      pathDetails(
+      preservedPathDetails(
+        context,
+        `${repository.rootUri}:blockingConflicts`,
         `충돌 파일 ${model.conflicts.length}개`,
         model.conflicts.map(({ relativePath }) => relativePath),
-        { open: true },
+        true,
       ),
     );
   }
@@ -243,19 +273,25 @@ function renderSubmissionNode(
   return { node, body };
 }
 
+/** 현재 단계가 주 실행 대상인지에 따라 Primary/Secondary 버튼 클래스를 반환합니다. */
+function stepButtonClass(active: boolean): string {
+  return `${active ? 'primary-button' : 'secondary-button'} submission-action-button`;
+}
+
 /** PR 상태와 열기 버튼을 표시하며 생성 조건이 부족하면 버튼을 비활성화합니다. */
 function renderPullRequestNode(context: SubmissionRenderContext): HTMLElement {
-  const { repository, submission, facts, ui, post } = context;
+  const { repository, submission, facts, ui, post, primaryStep } = context;
   const snapshot = facts.pullRequest;
+  const isPrimary = primaryStep === 'pullRequest';
   const pullRequest = renderSubmissionNode(
-    'pull-request',
+    `pull-request${isPrimary ? ' is-next' : ''}`,
     snapshot ? `PR #${snapshot.number} · ${pullRequestStatusLabel(snapshot.status)}` : 'PR 만들기',
     snapshot?.title,
   );
   pullRequest.body.append(
     graphButton({
       ...pullRequestAction(submission, facts, ui),
-      className: 'primary-button submission-action-button',
+      className: stepButtonClass(isPrimary),
       onClick: () => post({ type: 'openPullRequest', rootUri: repository.rootUri }),
     }),
   );
@@ -264,18 +300,26 @@ function renderPullRequestNode(context: SubmissionRenderContext): HTMLElement {
 
 /** 원격 반영 파일과 미푸시 상태를 표시하고 필요할 때 push 버튼을 만듭니다. */
 function renderOriginNode(context: SubmissionRenderContext): HTMLElement {
-  const { repository, submission, facts, ui, post } = context;
+  const { repository, submission, facts, ui, post, primaryStep } = context;
+  const isPrimary = primaryStep === 'push';
   const origin = renderSubmissionNode(
-    `origin${facts.hasUnpushed ? ' pending' : ' complete'}`,
+    `origin${facts.hasUnpushed ? ' pending' : ' complete'}${isPrimary ? ' is-next' : ''}`,
     `origin/${submission.submissionBranch ?? 'main'}`,
     facts.hasUnpushed ? 'push하지 않은 커밋이 있습니다.' : '포크에 반영됨',
   );
   if (submission.forkFiles.length > 0) {
-    origin.body.append(renderFileList(submission.forkFiles));
+    origin.body.append(
+      renderFileList(submission.forkFiles, {
+        disabled: ui.busy,
+        onOpen: (uri) => post({ type: 'openSolution', uri }),
+      }),
+    );
   }
   if (submission.otherForkFiles.length > 0) {
     origin.body.append(
-      pathDetails(
+      preservedPathDetails(
+        context,
+        `${repository.rootUri}:otherFork`,
         `풀이 외 파일 ${submission.otherForkFiles.length}개가 origin에 포함됨`,
         submission.otherForkFiles,
       ),
@@ -284,8 +328,8 @@ function renderOriginNode(context: SubmissionRenderContext): HTMLElement {
   if (facts.hasUnpushed) {
     origin.body.append(
       graphButton({
-        ...pushAction(facts, ui),
-        className: 'primary-button submission-action-button',
+        ...pushAction(submission, facts, ui),
+        className: stepButtonClass(isPrimary),
         onClick: () => post({ type: 'pushActiveWeek', rootUri: repository.rootUri }),
       }),
     );
@@ -294,23 +338,38 @@ function renderOriginNode(context: SubmissionRenderContext): HTMLElement {
 }
 
 /** 제출 커밋을 역순으로 표시하고 풀이 외 파일과 파일 검사 실패를 함께 알립니다. */
-function renderCommitNodes(submission: RepositorySubmissionSnapshot): HTMLElement[] {
-  return [...submission.pendingCommits].reverse().map((commit) => renderCommitNode(commit));
+function renderCommitNodes(context: SubmissionRenderContext): HTMLElement[] {
+  return [...context.submission.pendingCommits]
+    .reverse()
+    .map((commit) => renderCommitNode(commit, context));
 }
 
 /** 한 커밋의 풀이 파일과 검사 실패 안내를 노드로 만듭니다. */
-function renderCommitNode(commit: SubmissionCommitSnapshot): HTMLElement {
+function renderCommitNode(
+  commit: SubmissionCommitSnapshot,
+  context: SubmissionRenderContext,
+): HTMLElement {
   const commitNode = renderSubmissionNode(
     `commit${commit.pushed ? ' pushed' : ' local'}`,
     `commit ${commit.shortHash} · 풀이 ${commit.files.length}개`,
     commit.message,
   );
   if (commit.files.length > 0) {
-    commitNode.body.append(renderFileList(commit.files));
+    commitNode.body.append(
+      renderFileList(commit.files, {
+        disabled: context.ui.busy,
+        onOpen: (uri) => context.post({ type: 'openSolution', uri }),
+      }),
+    );
   }
   if (commit.otherFiles.length > 0) {
     commitNode.body.append(
-      pathDetails(`풀이 외 파일 ${commit.otherFiles.length}개 포함`, commit.otherFiles),
+      preservedPathDetails(
+        context,
+        `${context.repository.rootUri}:commitOther:${commit.hash}`,
+        `풀이 외 파일 ${commit.otherFiles.length}개 포함`,
+        commit.otherFiles,
+      ),
     );
   }
   if (commit.fileInspectionStatus === 'unavailable') {
@@ -325,44 +384,83 @@ function renderCommitNode(commit: SubmissionCommitSnapshot): HTMLElement {
   return commitNode.node;
 }
 
-/** 저장소·주차별로 입력한 커밋 메시지를 재사용하고 입력 시점마다 보관합니다. */
+/** 저장소·주차별로 입력한 커밋 메시지를 재사용하고 Enter 제출·줄 끝 자동 정리 안내를 제공합니다. */
 function renderStagedNode(context: SubmissionRenderContext): HTMLElement | undefined {
-  const { repository, submission, state, ui, post, facts } = context;
+  const { repository, submission, state, ui, post, facts, primaryStep } = context;
   if (submission.stagedFiles.length === 0) {
     return undefined;
   }
   const week = submission.activeSubmissionWeek;
+  const isPrimary = primaryStep === 'commit';
   const staged = renderSubmissionNode(
-    'staged',
+    `staged${isPrimary ? ' is-next' : ''}`,
     `커밋 준비 · 풀이 ${submission.stagedFiles.length}개`,
     week !== undefined ? weekTag(week) : undefined,
   );
-  staged.body.append(renderFileList(submission.stagedFiles));
-  const key = commitMessageKey(repository.rootUri, week);
-  const messages = ui.commitMessages ?? (ui.commitMessages = {});
-  const input = element('input', 'text-input submission-commit-input');
-  input.type = 'text';
-  input.placeholder = '커밋 메시지';
-  input.value = messages[key] ?? defaultCommitMessage(state.nickname, week);
-  input.addEventListener('input', () => {
-    messages[key] = input.value;
-  });
-  const action = commitAction(facts, ui);
   staged.body.append(
-    input,
-    graphButton({
-      ...action,
-      className: 'primary-button submission-action-button',
-      onClick: () => {
-        messages[key] = input.value;
-        post({
-          type: 'commitActiveWeek',
-          rootUri: repository.rootUri,
-          message: input.value,
-        });
-      },
+    renderFileList(submission.stagedFiles, {
+      disabled: ui.busy,
+      onOpen: (uri) => post({ type: 'openSolution', uri }),
+      onUnstage: (uri) => post({ type: 'unstageSolution', uri }),
     }),
   );
+
+  const key = commitMessageKey(repository.rootUri, week);
+  const messages = ui.commitMessages ?? (ui.commitMessages = {});
+  const form = element('form', 'submission-commit-form');
+  const inputId = 'submission-commit-message';
+  const label = element('label', 'sr-only', '커밋 메시지');
+  label.htmlFor = inputId;
+  const input = element('input', 'text-input submission-commit-input');
+  input.id = inputId;
+  input.type = 'text';
+  input.maxLength = MAX_COMMIT_MESSAGE_LENGTH;
+  input.placeholder = '커밋 메시지';
+  input.value = messages[key] ?? defaultCommitMessage(state.nickname, week);
+
+  const meta = element('div', 'submission-commit-meta');
+  const autoFixHint = element(
+    'span',
+    'submission-commit-hint',
+    '커밋 시 풀이 파일 끝 줄바꿈이 자동 정리됩니다.',
+  );
+  const counter = element('span', 'submission-commit-counter');
+  /** 입력 길이가 제한에 가까워지면 글자 수를 표시합니다. */
+  const syncCounter = () => {
+    const length = input.value.length;
+    counter.textContent = length >= 150 ? `${length}/${MAX_COMMIT_MESSAGE_LENGTH}` : '';
+  };
+  syncCounter();
+  input.addEventListener('input', () => {
+    messages[key] = input.value;
+    syncCounter();
+  });
+  meta.append(autoFixHint, counter);
+
+  const action = commitAction(submission, facts, ui);
+  const submitButton = actionButton({
+    className: stepButtonClass(isPrimary),
+    type: 'submit',
+    label: action.label,
+    disabled: action.disabled,
+    title: action.title,
+  });
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (submitButton.disabled) {
+      return;
+    }
+    messages[key] = input.value;
+    post({
+      type: 'commitActiveWeek',
+      rootUri: repository.rootUri,
+      message: input.value,
+    });
+  });
+
+  form.append(label, input, meta, submitButton);
+  staged.body.append(form);
   return staged.node;
 }
 

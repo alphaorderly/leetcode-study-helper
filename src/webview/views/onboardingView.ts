@@ -1,6 +1,7 @@
 import type { OnboardingAction } from '../../shared/contracts';
 import { actionButton } from '../components/controls';
 import { element } from '../components/dom';
+import { copyIcon } from '../components/icons';
 import {
   type ForkNotice,
   type OnboardingModel,
@@ -48,11 +49,44 @@ const FORK_DETAIL: Record<ForkNotice, string> = {
 /** origin을 직접 고쳐야 하는 상태에서만 복사할 수 있는 명령을 함께 보여 줍니다. */
 const FORK_SHOWS_COMMAND: ReadonlySet<ForkNotice> = new Set(['origin-invalid', 'official-clone']);
 
-/** 설명 아래에 한 줄 명령을 선택하기 쉬운 코드 요소로 붙입니다. 명령이 필요 없는 상태에는 아무것도 만들지 않습니다. */
+/** 설명 아래에 한 줄 명령과 복사 버튼을 묶어 붙입니다. 명령이 필요 없는 상태에는 아무것도 만들지 않습니다. */
 function commandHint(notice: ForkNotice): HTMLElement[] {
-  return FORK_SHOWS_COMMAND.has(notice)
-    ? [element('code', 'onboarding-command', REMOTE_COMMAND)]
-    : [];
+  if (!FORK_SHOWS_COMMAND.has(notice)) {
+    return [];
+  }
+  const box = element('div', 'onboarding-command-row');
+  const code = element('code', 'onboarding-command', REMOTE_COMMAND);
+  const copy = actionButton({
+    className: 'secondary-button onboarding-copy-button',
+    ariaLabel: '원격 주소 변경 명령 복사',
+    title: '터미널 명령 복사',
+    onClick: () => {
+      void navigator.clipboard?.writeText(REMOTE_COMMAND).then(() => {
+        copy.dataset.copied = 'true';
+        label.textContent = '복사됨';
+        window.setTimeout(() => {
+          delete copy.dataset.copied;
+          label.textContent = '복사';
+        }, 1500);
+      });
+    },
+  });
+  const label = element('span', undefined, '복사');
+  copy.append(copyIcon(), label);
+  box.append(code, copy);
+  return [box];
+}
+
+/** 기본 안내 문구와 다른 추가 정보가 있을 때만 원문 사유를 반환합니다. */
+function distinctForkReason(notice: ForkNotice, reason: string | undefined): string | undefined {
+  if (!reason) {
+    return undefined;
+  }
+  const detail = FORK_DETAIL[notice];
+  if (detail.includes(reason)) {
+    return undefined;
+  }
+  return reason;
 }
 
 /** 제출 준비 상태별로 보여 줄 버튼입니다. 해결 방법이 없는 상태에는 버튼이 없습니다. */
@@ -207,6 +241,19 @@ function renderStep(
 
   if (step.id === 'profile' && step.status === 'current') {
     body.append(element('p', 'onboarding-hint', '아래 설정에 닉네임을 입력하고 적용을 누르세요.'));
+    buttons.push(
+      actionButton({
+        className: 'secondary-button',
+        label: '닉네임 입력하기',
+        onClick: () => {
+          const panel = document.querySelector<HTMLDetailsElement>('.settings-panel');
+          if (panel) {
+            panel.open = true;
+          }
+          document.querySelector<HTMLInputElement>('#nickname')?.focus();
+        },
+      }),
+    );
   } else if (step.id === 'first-solution') {
     if (step.status === 'current' && study.firstProblem) {
       const title = formatProblemTitle(study.firstProblem.slug);
@@ -235,8 +282,10 @@ function renderStep(
       element('p', 'onboarding-hint', FORK_DETAIL[study.fork]),
       ...commandHint(study.fork),
     );
-    if (study.forkReason && step.status === 'warning') {
-      body.append(element('p', 'onboarding-reason', study.forkReason));
+    const extraReason =
+      step.status === 'warning' ? distinctForkReason(study.fork, study.forkReason) : undefined;
+    if (extraReason) {
+      body.append(element('p', 'onboarding-reason', extraReason));
     }
     if (study.fork === 'sign-in') {
       buttons.push(
@@ -283,8 +332,10 @@ function renderWarning(context: ViewContext, study: StudyOnboarding): HTMLElemen
   const step = study.steps.find(({ id }) => id === 'submission');
   const item = element('div', 'onboarding-step-body');
   item.append(element('p', 'onboarding-text', FORK_DETAIL[study.fork]), ...commandHint(study.fork));
-  if (study.forkReason && step?.status === 'warning') {
-    item.append(element('p', 'onboarding-reason', study.forkReason));
+  const extraReason =
+    step?.status === 'warning' ? distinctForkReason(study.fork, study.forkReason) : undefined;
+  if (extraReason) {
+    item.append(element('p', 'onboarding-reason', extraReason));
   }
   const buttons: HTMLButtonElement[] = [];
   if (study.fork === 'sign-in') {
@@ -324,6 +375,9 @@ export function renderOnboarding(context: ViewContext, model: OnboardingModel): 
     case 'study': {
       const { study } = model;
       if (!study || study.layout === 'hidden') {
+        return [];
+      }
+      if (study.layout === 'warning' && context.ui.viewMode === 'submission') {
         return [];
       }
       return [

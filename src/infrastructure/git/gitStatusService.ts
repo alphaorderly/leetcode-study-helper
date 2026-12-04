@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type {
+  CommitActiveWeekResult,
   PreparationAction,
   RepositorySubmissionSnapshot,
   SolutionGitStatus,
@@ -233,14 +234,14 @@ export class GitStatusService implements vscode.Disposable {
     );
   }
 
-  /** 제출 작업기에 현재 주차 풀이의 검증과 커밋을 위임합니다. */
+  /** 제출 작업기에 현재 주차 풀이의 검증·줄 끝 정리와 커밋을 위임합니다. */
   async commit(
     repositoryRoot: vscode.Uri,
     message: string,
     expectedFiles: readonly SubmissionFileSnapshot[],
     solutions: readonly SubmissionSolution[],
     observer?: GitOperationObserver,
-  ): Promise<void> {
+  ): Promise<CommitActiveWeekResult> {
     return this.preparation.mutation(repositoryRoot, () =>
       this.submissionActions.commit(repositoryRoot, message, expectedFiles, solutions, observer),
     );

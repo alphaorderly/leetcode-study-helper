@@ -1,24 +1,74 @@
+.list-progress-bar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 2px 0;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.82em;
+}
+
+.list-reset-button {
+  min-height: 22px;
+  padding: 2px 7px;
+  font-size: 0.9em;
+}
+
+.problem-group {
+  border: 1px solid var(--ui-border);
+  border-radius: 2px;
+  background: var(--ui-surface-muted);
+}
+
 .group-header {
   display: flex;
+  gap: 6px;
   align-items: center;
   justify-content: space-between;
   min-height: 22px;
-  margin: 0 -8px;
-  padding: 9px 8px;
-  border-bottom: 1px solid var(--ui-border);
+  padding: 8px 9px;
   background: var(--ui-surface);
+  cursor: pointer;
+  list-style: none;
+}
+
+.group-header::-webkit-details-marker {
+  display: none;
+}
+
+.group-header::before {
+  flex: 0 0 auto;
+  color: var(--vscode-descriptionForeground);
+  font-size: 0.72em;
+  content: '▸';
+  transition: transform 120ms ease;
+}
+
+.problem-group[open] > .group-header {
+  border-bottom: 1px solid var(--ui-border);
+}
+
+.problem-group[open] > .group-header::before {
+  transform: rotate(90deg);
+}
+
+.problem-group-body {
+  display: grid;
+  gap: 7px;
+  padding: 8px;
 }
 
 .group-title {
+  margin-right: auto;
   color: var(--vscode-foreground);
-  font-size: 1.2em;
+  font-size: 1.08em;
   font-weight: 700;
   letter-spacing: -0.01em;
   text-transform: uppercase;
 }
 
 .group-count {
-  min-width: 20px;
+  min-width: 28px;
   padding: 1px 6px;
   border: 1px solid var(--ui-border);
   border-radius: 2px;
@@ -36,13 +86,19 @@
   border-radius: 2px;
   background: var(--ui-surface);
   transition:
-    opacity 120ms ease,
     border-color 120ms ease,
     background 120ms ease;
 }
 
 .problem-card.incomplete {
-  opacity: 0.55;
+  border-style: dashed;
+  background: color-mix(in srgb, var(--ui-surface) 88%, var(--vscode-sideBar-background));
+}
+
+.problem-card.is-current {
+  border-style: solid;
+  border-color: var(--vscode-focusBorder, var(--ui-border-strong));
+  box-shadow: inset 3px 0 0 var(--vscode-focusBorder, #2f69a3);
 }
 
 .problem-card:has(.problem-card-action:hover:not(:disabled)),
@@ -51,9 +107,14 @@
   background: var(--ui-surface-hover);
 }
 
-.problem-card.incomplete:has(.problem-card-action:hover:not(:disabled)),
-.problem-card.incomplete:has(.problem-card-action:focus-visible) {
-  opacity: 0.72;
+.current-badge {
+  padding: 1px 5px;
+  border: 1px solid var(--vscode-focusBorder, var(--ui-border-strong));
+  border-radius: 2px;
+  color: var(--vscode-foreground);
+  background: color-mix(in srgb, var(--vscode-focusBorder, #2f69a3) 18%, transparent);
+  font-size: 0.74em;
+  font-weight: 600;
 }
 
 .problem-card-action {
@@ -197,6 +258,9 @@
 }
 
 .solution-button {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
   min-height: 24px;
   padding: 2px 7px;
   color: var(--vscode-descriptionForeground);
@@ -210,6 +274,19 @@
   color: var(--vscode-foreground);
   background: var(--ui-surface-hover);
   border-color: var(--ui-border-strong);
+}
+
+.solution-file-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.solution-extension-badge {
+  color: var(--vscode-descriptionForeground);
+  font-family: var(--vscode-editor-font-family, monospace);
+  font-size: 0.8em;
 }
 
 .trash-icon,
@@ -282,11 +359,13 @@
   content: '';
 }
 
-.solution-git-status.pushed {
+.solution-git-status.pushed,
+.solution-file-dot.pushed {
   color: var(--vscode-gitDecoration-addedResourceForeground, #4f9d69);
 }
 
-.solution-git-status.unpushed {
+.solution-git-status.unpushed,
+.solution-file-dot.unpushed {
   color: var(--vscode-gitDecoration-modifiedResourceForeground, #d0a03a);
 }
 
@@ -294,25 +373,36 @@
 .solution-git-status.staged-outdated,
 .solution-git-status.push-needed,
 .solution-git-status.pr-needed,
-.solution-git-status.sync-needed {
+.solution-git-status.sync-needed,
+.solution-file-dot.working,
+.solution-file-dot.staged-outdated,
+.solution-file-dot.push-needed,
+.solution-file-dot.pr-needed,
+.solution-file-dot.sync-needed {
   color: var(--vscode-gitDecoration-modifiedResourceForeground, #d0a03a);
 }
 
 .solution-git-status.staged,
-.solution-git-status.pr-open {
+.solution-git-status.pr-open,
+.solution-file-dot.staged,
+.solution-file-dot.pr-open {
   color: var(--vscode-gitDecoration-addedResourceForeground, #4f9d69);
 }
 
-.solution-git-status.merged {
+.solution-git-status.merged,
+.solution-file-dot.merged {
   color: var(--vscode-testing-iconPassed, #4f9d69);
 }
 
-.solution-git-status.conflict {
+.solution-git-status.conflict,
+.solution-file-dot.conflict {
   color: var(--vscode-errorForeground);
 }
 
 .solution-git-status.checking,
-.solution-git-status.unknown {
+.solution-git-status.unknown,
+.solution-file-dot.checking,
+.solution-file-dot.unknown {
   color: var(--vscode-descriptionForeground);
 }
 
@@ -321,39 +411,6 @@
   gap: 5px;
   margin-left: auto;
   pointer-events: auto;
-}
-
-.solution-action-buttons [data-tooltip]::after {
-  position: absolute;
-  z-index: 20;
-  right: 0;
-  bottom: calc(100% + 5px);
-  width: max-content;
-  max-width: 220px;
-  padding: 4px 6px;
-  visibility: hidden;
-  border: 1px solid var(--ui-border-strong);
-  border-radius: 2px;
-  opacity: 0;
-  color: var(--vscode-editorHoverWidget-foreground, var(--vscode-foreground));
-  background: var(--vscode-editorHoverWidget-background, var(--ui-surface));
-  box-shadow: 0 2px 7px rgb(0 0 0 / 22%);
-  content: attr(data-tooltip);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.35;
-  pointer-events: none;
-  text-align: left;
-  white-space: normal;
-  transition:
-    opacity 100ms ease,
-    visibility 100ms ease;
-}
-
-.solution-action-buttons [data-tooltip]:hover::after,
-.solution-action-buttons [data-tooltip]:focus-visible::after {
-  visibility: visible;
-  opacity: 1;
 }
 
 .delete-button,
@@ -428,6 +485,16 @@
   line-height: 1.45;
 }
 
+.empty-state-box {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+
+.empty-state-message {
+  margin: 0;
+}
+
 .issue {
   color: var(--vscode-errorForeground);
   border-style: solid;
@@ -451,8 +518,18 @@
   align-items: center;
 }
 
-.solution-file-stage-button {
+.solution-file-stage-button,
+.solution-file-delete-button {
   width: 22px;
   min-width: 22px;
   min-height: 22px;
+}
+
+.solution-file-delete-button {
+  margin-left: 0;
+}
+
+.solution-file-item [data-tooltip]::after {
+  right: auto;
+  left: 0;
 }

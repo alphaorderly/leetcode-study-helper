@@ -65,7 +65,8 @@
 
 .onboarding-start .onboarding-step {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 6px 8px;
   align-items: center;
   justify-content: space-between;
 }
@@ -133,8 +134,17 @@
   padding: 4px 10px;
 }
 
+.onboarding-command-row {
+  display: flex;
+  gap: 6px;
+  align-items: stretch;
+  min-width: 0;
+}
+
 .onboarding-command {
   display: block;
+  flex: 1 1 auto;
+  min-width: 0;
   padding: 5px 7px;
   border: 1px solid var(--ui-border);
   border-radius: 2px;
@@ -144,4 +154,26 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+.onboarding-copy-button {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 4px;
+  align-items: center;
+  padding: 4px 8px;
+  font-size: 0.82em;
+  white-space: nowrap;
+}
+
+.copy-icon {
+  width: 13px;
+  height: 13px;
+  pointer-events: none;
+}
+
+@media (max-width: 260px) {
+  .onboarding-command-row {
+    flex-direction: column;
+  }
 }

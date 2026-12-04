@@ -45,24 +45,28 @@ export interface StageAction {
   uri: string;
 }
 
-/** 대표 풀이를 제외한 다른 언어 풀이 하나의 열기·스테이징 표시입니다. */
+/** 대표 풀이를 제외한 다른 언어 풀이 하나의 열기·상태·스테이징·삭제 표시입니다. */
 export interface ExtraSolutionFile {
   extension: string;
   name: string;
   uri: string;
   disabled: boolean;
+  gitClass: string;
+  statusTitle: string;
   stage?: StageAction;
+  delete: IconAction;
 }
 
 /** 문제 카드 렌더가 읽는 제목·상태·버튼 모델입니다. */
 export interface ProblemCardModel {
   title: string;
   completed: boolean;
+  isCurrent: boolean;
   difficultyClassName: string;
   difficultyText: string;
   primary: PrimaryCardAction;
   status:
-    | { kind: 'has-file'; title: string; gitClass: string; gitLabel: string }
+    | { kind: 'has-file'; extension: string; title: string; gitClass: string; gitLabel: string }
     | { kind: 'no-file'; hint: string };
   otherSolutions: IconAction;
   delete?: IconAction;
@@ -103,15 +107,20 @@ export function problemCardModel(
   const title = formatProblemTitle(problem.slug);
   const solution = preferredSolution(problem, state);
   const showStage = repository.submission?.fork.status === 'verified';
+  const isCurrent =
+    state.currentProblem?.rootUri === repository.rootUri &&
+    state.currentProblem.slug === problem.slug;
   return {
     title,
     completed: solution !== undefined,
+    isCurrent,
     difficultyClassName: difficultyClass(problem.difficulty),
     difficultyText: difficultyLabel(problem.difficulty),
     primary: primaryAction(problem, repository, solution, title, state, ui.busy),
     status: solution
       ? {
           kind: 'has-file',
+          extension: solutionExtension(solution.name),
           title: gitStatusTitle(solution, repository),
           gitClass: solution.submissionStatus ?? solution.gitStatus,
           gitLabel: gitStatusLabel(solution, repository),
@@ -152,7 +161,7 @@ export function problemCardModel(
       ariaLabel: `${title} 정답 페이지 열기`,
       disabled: ui.busy || !problem.solutionUrl,
       tooltip: problem.solutionUrl
-        ? '정답 페이지 열기'
+        ? '정답 페이지 열기 (스포일러 주의)'
         : 'README.md에서 정답 URL을 찾을 수 없습니다.',
       message: { type: 'openAnswer', rootUri: repository.rootUri, slug: problem.slug },
     },
@@ -192,11 +201,16 @@ function primaryAction(
       uri: solution.uri,
     };
   }
+  const titleHint = !state.workspaceTrusted
+    ? '파일을 만들려면 워크스페이스를 신뢰해야 합니다.'
+    : !state.nickname
+      ? '파일을 만들려면 먼저 닉네임을 설정해 주세요.'
+      : undefined;
   return {
     kind: 'create',
     ariaLabel: `${title} 풀이 파일 만들기`,
     disabled: busy || !state.workspaceTrusted || !state.nickname,
-    title: state.workspaceTrusted ? undefined : '파일을 만들려면 워크스페이스를 신뢰해야 합니다.',
+    title: titleHint,
     rootUri: repository.rootUri,
     slug: problem.slug,
   };
@@ -261,8 +275,19 @@ function extraSolutionFiles(
     name: codeSolution.name,
     uri: codeSolution.uri,
     disabled: busy,
+    gitClass: codeSolution.submissionStatus ?? codeSolution.gitStatus,
+    statusTitle: gitStatusTitle(codeSolution, repository),
     stage: showStage
       ? stageAction(codeSolution, title, repository, problem.week, state, busy)
       : undefined,
+    delete: {
+      className: 'delete-button solution-file-delete-button',
+      ariaLabel: `${codeSolution.name} 풀이 파일 삭제`,
+      disabled: busy || !state.workspaceTrusted,
+      tooltip: state.workspaceTrusted
+        ? `${codeSolution.name} 삭제`
+        : `${codeSolution.name} 파일을 삭제하려면 워크스페이스를 신뢰해야 합니다.`,
+      message: { type: 'deleteSolution', uri: codeSolution.uri },
+    },
   }));
 }

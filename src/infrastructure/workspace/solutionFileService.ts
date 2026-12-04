@@ -103,30 +103,18 @@ export class SolutionFileService {
     return { status: 'created', uri: targetUri };
   }
 
-  /** 요청에 따라 두 번 확인한 뒤 파일을 휴지통으로 보냅니다. 취소하면 파일을 변경하지 않습니다. */
+  /** 요청에 따라 한 번 확인한 뒤 파일을 휴지통으로 보냅니다. 취소하면 파일을 변경하지 않습니다. */
   async delete(request: DeleteSolutionRequest): Promise<DeleteSolutionResult> {
     if (request.confirm) {
-      const firstChoice = await vscode.window.showWarningMessage(
+      const choice = await vscode.window.showWarningMessage(
         '풀이 파일을 삭제할까요?',
-        {
-          modal: true,
-          detail: request.relativePath,
-        },
-        '계속',
-      );
-      if (firstChoice !== '계속') {
-        return { status: 'cancelled' };
-      }
-
-      const secondChoice = await vscode.window.showWarningMessage(
-        '정말 삭제할까요?',
         {
           modal: true,
           detail: `${request.relativePath}\n삭제한 파일은 휴지통에서 복원할 수 있습니다.`,
         },
         '삭제',
       );
-      if (secondChoice !== '삭제') {
+      if (choice !== '삭제') {
         return { status: 'cancelled' };
       }
     }

@@ -1,5 +1,10 @@
 import * as vscode from 'vscode';
-import type { PreparationAction, ExtensionSnapshot, RepositorySnapshot } from '../shared/contracts';
+import type {
+  CommitActiveWeekResult,
+  PreparationAction,
+  ExtensionSnapshot,
+  RepositorySnapshot,
+} from '../shared/contracts';
 import type { GitStatusService } from '../infrastructure/git/gitStatusService';
 import { requireSolution } from './snapshotQueries';
 import { weekTag } from '../shared/studyWeek';
@@ -102,8 +107,8 @@ export class SubmissionCommands {
   }
 
   /** 활성 주차와 스테이징 상태를 확인해 커밋하고 성공하면 Git 표시 상태를 갱신합니다. */
-  async commitActiveWeek(rootUri: string, message: string): Promise<void> {
-    return this.trackedUsage(
+  async commitActiveWeek(rootUri: string, message: string): Promise<CommitActiveWeekResult> {
+    return this.trackedUsage<CommitActiveWeekResult>(
       'submission_action_finished',
       'commit',
       async ({ onResult, complete, setStage }) => {
@@ -127,7 +132,7 @@ export class SubmissionCommands {
           throw new Error('스테이징 후 수정된 풀이를 다시 커밋에 추가해 주세요.');
         }
         setStage('execute');
-        await this.gitStatusService.commit(
+        const commitResult = await this.gitStatusService.commit(
           vscode.Uri.parse(rootUri),
           message,
           submission.stagedFiles,
@@ -137,6 +142,7 @@ export class SubmissionCommands {
         complete();
         setStage('refresh');
         await this.refreshGitStatuses(true);
+        return commitResult ?? { fixedLineEndings: 0 };
       },
     );
   }
@@ -321,7 +327,7 @@ export class SubmissionCommands {
   }
 
   /** 사용자 호출별 결과를 한 번만 저장하며 완료 뒤 갱신 실패를 별도로 표시합니다. */
-  private async trackedUsage(
+  private async trackedUsage<T = void>(
     event: UsageEventName,
     action: UsageProperties['action'],
     task: (context: {
@@ -332,8 +338,8 @@ export class SubmissionCommands {
       setStage(stage: NonNullable<UsageProperties['failure_stage']>): void;
       /** 검증한 도메인 속성만 결과에 추가합니다. */
       updateProperties(properties: UsageProperties): void;
-    }) => Promise<void>,
-  ): Promise<void> {
+    }) => Promise<T>,
+  ): Promise<T> {
     const operation = beginUsage(this.usage, event, action ? { action } : {});
     const progress: { stage: NonNullable<UsageProperties['failure_stage']> } = {
       stage: 'validation',
@@ -356,7 +362,7 @@ export class SubmissionCommands {
       });
     };
     try {
-      await task({
+      const value = await task({
         onResult,
         complete: () => onResult({ outcome: 'completed' }),
         setStage: (next) => {
@@ -367,6 +373,7 @@ export class SubmissionCommands {
         },
       });
       operation.finish();
+      return value;
     } catch (error) {
       const followupFailed =
         result !== undefined &&

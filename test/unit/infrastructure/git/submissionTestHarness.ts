@@ -11,7 +11,10 @@ const mockState = vi.hoisted(() => ({
     save(): Promise<boolean>;
   }>,
   getSession: vi.fn(async (): Promise<{ accessToken: string } | undefined> => undefined),
-  readFile: vi.fn(async (): Promise<Uint8Array> => new TextEncoder().encode('solution')),
+  readFile: vi.fn<(target?: unknown) => Promise<Uint8Array>>(async () =>
+    new TextEncoder().encode('solution'),
+  ),
+  writeFile: vi.fn<(target?: unknown, content?: Uint8Array) => Promise<void>>(async () => {}),
 }));
 
 export const harness = mockState;
@@ -92,6 +95,7 @@ vi.mock('vscode', () => ({
     textDocuments: mockState.textDocuments,
     fs: {
       readFile: mockState.readFile,
+      writeFile: mockState.writeFile,
     },
   },
   authentication: {
@@ -322,6 +326,8 @@ beforeEach(() => {
   harness.getSession.mockResolvedValue(undefined);
   harness.readFile.mockReset();
   harness.readFile.mockResolvedValue(new TextEncoder().encode('solution'));
+  harness.writeFile.mockReset();
+  harness.writeFile.mockResolvedValue(undefined);
   vi.mocked(vscode.commands.executeCommand).mockReset();
   vi.mocked(vscode.commands.executeCommand).mockResolvedValue(undefined);
   vi.mocked(vscode.env.openExternal).mockReset();

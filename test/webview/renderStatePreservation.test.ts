@@ -215,7 +215,8 @@ describe('webview statePreservation', () => {
     expect(checkbox.title).toContain('VS Code');
     expect(label.title).toBe(checkbox.title);
     expect(checkbox.getAttribute('aria-description')).toBe(checkbox.title);
-    expect(root.querySelector('.telemetry-settings')?.textContent).toBe('사용 통계');
+    expect(label.textContent).toBe('사용 통계');
+    expect(root.querySelector('.telemetry-hint')?.textContent).toContain('익명');
     renderer.updateTelemetryState({ enabled: true, effectiveEnabled: true });
 
     expect(root.querySelector('#telemetry-enabled')).toBe(checkbox);
@@ -286,5 +287,52 @@ describe('webview statePreservation', () => {
     expect(root.querySelector('.submission-view-title')?.textContent).toBe('주차별 제출');
     expect(root.querySelector('.submission-graph')).not.toBeNull();
     expect(root.querySelector('.problem-list')).toBeNull();
+  });
+
+  it('preserves selected runner candidate and open output details across unrelated updates', () => {
+    ui.viewMode = 'currentProblem';
+    const post = vi.fn();
+    const renderer = new WebviewRenderer(root, ui, post);
+    const problem = {
+      ...currentProblemBase,
+      status: 'loaded' as const,
+      detail: {
+        questionId: '1',
+        title: 'Two Sum',
+        titleSlug: 'two-sum',
+        difficulty: 'Easy',
+        isPaidOnly: false,
+        topicTags: [],
+        content: '<p>Two Sum</p>',
+      },
+      runner: {
+        ...currentProblemBase.runner,
+        status: 'passed' as const,
+        candidates: [
+          { id: 'c1', label: 'Solution.twoSum', classLine: 1, methodLine: 2 },
+          { id: 'c2', label: 'Solution2.twoSum', classLine: 5, methodLine: 6 },
+        ],
+        selectedCandidateId: 'c1',
+        passed: 2,
+        total: 2,
+        durationMs: 4,
+        stdout: 'debug line',
+      },
+    };
+    renderer.updateState({ ...snapshot, currentProblem: problem });
+
+    const select = root.querySelector<HTMLSelectElement>('#runner-candidate')!;
+    select.value = 'c2';
+    select.dispatchEvent(new Event('change'));
+    const output = root.querySelector<HTMLDetailsElement>('.runner-output')!;
+    output.open = true;
+    output.dispatchEvent(new Event('toggle'));
+
+    renderer.updateBusy(true);
+    renderer.updateBusy(false);
+    renderer.updateState({ ...snapshot, currentProblem: { ...problem } });
+
+    expect(root.querySelector<HTMLSelectElement>('#runner-candidate')?.value).toBe('c2');
+    expect(root.querySelector<HTMLDetailsElement>('.runner-output')?.open).toBe(true);
   });
 });

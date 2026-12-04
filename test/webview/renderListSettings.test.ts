@@ -28,27 +28,28 @@ describe('webview listSettings', () => {
     renderApp(root, snapshot, ui, vi.fn());
 
     expect(replaceChildren).toHaveBeenCalledTimes(1);
-    expect(replaceChildren.mock.calls[0]).toHaveLength(6);
+    expect(replaceChildren.mock.calls[0]).toHaveLength(8);
     expect(replaceChildren.mock.calls[0]?.[0]).toBeInstanceOf(HTMLElement);
     expect((root.querySelector('#nickname') as HTMLInputElement).value).toBe('CaseUser');
     expect((root.querySelector('.settings-panel') as HTMLDetailsElement).open).toBe(false);
     expect(root.querySelector('.settings-summary')?.textContent).toBe('설정 · CaseUser · Python 3');
+    expect(root.querySelector('.list-progress-text')?.textContent).toBe('완료 1/2');
     expect(root.textContent).toContain('1주차');
     expect(root.textContent).toContain('2주차');
     expect(root.textContent).toContain('Two Sum');
     expect(root.textContent).toContain('Three Sum');
-    expect(root.textContent).not.toContain('two-sum');
+    expect(root.textContent).not.toContain('two-sum/CaseUser.ts');
     expect(root.textContent).not.toContain('three-sum');
     expect(root.textContent).not.toContain('Use a hash map.');
     expect(root.textContent).not.toContain('Array');
     expect(root.textContent).toContain('풀이 없음');
     expect(root.textContent).toContain('카드를 눌러 생성');
-    expect(root.textContent).not.toContain('CaseUser.py');
+    expect(root.querySelector('.app-content-region')?.textContent).not.toContain('CaseUser.py');
     expect(root.textContent).toContain('origin');
-    expect(root.textContent).not.toContain('CaseUser.ts');
+    expect(root.querySelector('.app-content-region')?.textContent).not.toContain('CaseUser.ts');
     const solutionButtons = [...root.querySelectorAll<HTMLButtonElement>('.solution-button')];
     expect(solutionButtons.map(({ textContent }) => textContent)).toEqual(['.ts']);
-    expect(solutionButtons[0]?.title).toBe('CaseUser.ts 열기');
+    expect(solutionButtons[0]?.title).toContain('CaseUser.ts 열기');
     expect(root.querySelector('.solution-file-label')?.textContent).toBe('다른 언어 풀이');
     expect(root.querySelector('.solution-file-buttons')?.getAttribute('role')).toBe('group');
     expect(root.querySelector('.solution-file-buttons')?.getAttribute('aria-label')).toBe(
@@ -84,7 +85,7 @@ describe('webview listSettings', () => {
     expect(root.querySelector('.answer-button')?.textContent).toBe('');
     expect(root.querySelectorAll('.answer-button .book-open-icon')).toHaveLength(2);
     expect((root.querySelector('.answer-button') as HTMLButtonElement).dataset.tooltip).toBe(
-      '정답 페이지 열기',
+      '정답 페이지 열기 (스포일러 주의)',
     );
     expect(root.querySelector('.answer-button')?.getAttribute('aria-label')).toBe(
       'Two Sum 정답 페이지 열기',
@@ -98,7 +99,10 @@ describe('webview listSettings', () => {
     expect(root.querySelector('.open-page-button')?.getAttribute('aria-label')).toBe(
       'Two Sum LeetCode 페이지 열기',
     );
-    expect(root.querySelectorAll('.delete-button .trash-icon')).toHaveLength(1);
+    expect(
+      root.querySelectorAll('.solution-action-buttons .delete-button .trash-icon'),
+    ).toHaveLength(1);
+    expect(root.querySelector('.solution-file-delete-button .trash-icon')).not.toBeNull();
     expect(root.querySelector('.delete-button')?.textContent).toBe('');
     expect((root.querySelector('.delete-button') as HTMLButtonElement).dataset.tooltip).toBe(
       'CaseUser.py 삭제',
@@ -111,12 +115,12 @@ describe('webview listSettings', () => {
     expect(root.querySelector('.stats')).toBeNull();
     expect(root.querySelector('.stat-card')).toBeNull();
     expect((root.querySelector('.unpushed-checkbox') as HTMLInputElement).checked).toBe(false);
-    expect(root.querySelector('.lint-button')).toBeNull();
+    expect(root.querySelector('.lint-button')?.textContent).toBe('파일 맨 끝에 줄 추가하기');
     expect(root.querySelector('.repository-title')).toBeNull();
     expect(root.querySelector('.view-tabs')).not.toBeNull();
     expect(root.querySelector('.view-tab.active')?.textContent).toBe('리스트');
     const currentProblemButton = [...root.querySelectorAll<HTMLButtonElement>('.view-tab')].find(
-      ({ textContent }) => textContent === '현재 문제 보기',
+      ({ textContent }) => textContent === '현재 문제',
     );
     expect(currentProblemButton?.disabled).toBe(true);
     expect(currentProblemButton?.title).toContain('풀이 파일을 열면');
@@ -495,13 +499,35 @@ describe('webview listSettings', () => {
     expect(nickname.value).toBe('');
   });
 
-  it('filters by status and search text', () => {
+  it('filters by status and search text, searches categories, and resets filters', () => {
     ui.filter = 'incomplete';
     ui.query = 'three-sum';
     renderApp(root, snapshot, ui, vi.fn());
 
-    expect(root.textContent).toContain('Three Sum');
-    expect(root.textContent).not.toContain('CaseUser.py');
+    const content = root.querySelector('.app-content-region')!;
+    expect(content.textContent).toContain('Three Sum');
+    expect(content.textContent).not.toContain('CaseUser.py');
+    expect((root.querySelector('.unpushed-checkbox') as HTMLInputElement).disabled).toBe(true);
+
+    const resetButton = root.querySelector<HTMLButtonElement>('.list-reset-button')!;
+    resetButton.click();
+    expect(ui.query).toBe('');
+    expect(ui.filter).toBe('all');
+    expect((root.querySelector('.unpushed-checkbox') as HTMLInputElement).disabled).toBe(false);
+    expect(root.querySelectorAll('.problem-card')).toHaveLength(2);
+
+    const search = root.querySelector<HTMLInputElement>('#problem-search')!;
+    search.value = 'Two Pointers';
+    search.dispatchEvent(new Event('input'));
+    expect(root.querySelectorAll('.problem-card')).toHaveLength(1);
+    expect(content.textContent).toContain('Three Sum');
+  });
+
+  it('posts fixAllSolutions from the external button', () => {
+    const post = vi.fn();
+    renderApp(root, snapshot, ui, post);
+    root.querySelector<HTMLButtonElement>('.lint-button')!.click();
+    expect(post).toHaveBeenCalledWith({ type: 'fixAllSolutions' });
   });
 
   it('finds a problem by its week label', () => {

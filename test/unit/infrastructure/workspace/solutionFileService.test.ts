@@ -7,6 +7,9 @@ const fake = vi.hoisted(() => ({
   caseInsensitive: false,
   failApply: false,
   confirm: true,
+  deleteConfirm: '삭제' as string | undefined,
+  warningCalls: [] as { message: string; options?: { modal?: boolean; detail?: string } }[],
+  deleted: [] as { uri: string; options?: { recursive?: boolean; useTrash?: boolean } }[],
   edits: [] as { uri: string; options: { overwrite?: boolean; ignoreIfExists?: boolean } }[],
 }));
 
@@ -41,6 +44,10 @@ vi.mock('vscode', () => {
             .filter((file) => file.startsWith(prefix))
             .map((file) => [file.slice(prefix.length), 1]);
         },
+        async delete(uri: Uri, options?: { recursive?: boolean; useTrash?: boolean }) {
+          fake.deleted.push({ uri: uri.toString(), options });
+          fake.files.delete(uri.toString());
+        },
       },
       async applyEdit(edit: WorkspaceEdit) {
         fake.beforeApply?.();
@@ -58,6 +65,10 @@ vi.mock('vscode', () => {
       async showInformationMessage() {
         fake.beforeConfirm?.();
         return fake.confirm ? '만들기' : undefined;
+      },
+      async showWarningMessage(message: string, options?: { modal?: boolean; detail?: string }) {
+        fake.warningCalls.push({ message, options });
+        return fake.deleteConfirm;
       },
     },
   };
@@ -138,5 +149,43 @@ describe('SolutionFileService.create', () => {
     fake.confirm = false;
     expect(await new SolutionFileService().create(request)).toEqual({ status: 'cancelled' });
     expect(fake.edits).toHaveLength(0);
+  });
+});
+
+describe('SolutionFileService.delete', () => {
+  beforeEach(() => {
+    fake.files.clear();
+    fake.warningCalls = [];
+    fake.deleted = [];
+    fake.deleteConfirm = '삭제';
+  });
+
+  it('uses a single modal confirmation mentioning trash recovery before deleting', async () => {
+    const uri = { toString: () => target } as never;
+    const result = await new SolutionFileService().delete({
+      uri,
+      relativePath: 'two-sum/CaseUser.py',
+      confirm: true,
+    });
+
+    expect(result).toEqual({ status: 'deleted' });
+    expect(fake.warningCalls).toHaveLength(1);
+    expect(fake.warningCalls[0]?.options?.modal).toBe(true);
+    expect(fake.warningCalls[0]?.options?.detail).toContain('휴지통');
+    expect(fake.deleted).toEqual([{ uri: target, options: { recursive: false, useTrash: true } }]);
+  });
+
+  it('cancels deletion without touching the file when dismissed', async () => {
+    fake.deleteConfirm = undefined;
+    const uri = { toString: () => target } as never;
+    const result = await new SolutionFileService().delete({
+      uri,
+      relativePath: 'two-sum/CaseUser.py',
+      confirm: true,
+    });
+
+    expect(result).toEqual({ status: 'cancelled' });
+    expect(fake.warningCalls).toHaveLength(1);
+    expect(fake.deleted).toHaveLength(0);
   });
 });

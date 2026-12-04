@@ -1,8 +1,13 @@
 import * as vscode from 'vscode';
 import type {
+  CommitActiveWeekResult,
   RepositorySubmissionSnapshot,
   SubmissionFileSnapshot,
 } from '../../../shared/contracts';
+import {
+  addMissingEndOfFileNewline,
+  isIgnoredByLineLint,
+} from '../../../domain/solutions/solutions';
 import {
   type GitHubSubmissionClient,
   type ParsedGitHubRemote,
@@ -106,7 +111,8 @@ export class SubmissionActions {
   }
 
   /**
-   * 선택한 파일과 실제 index가 일치하는지 확인하고 주차 브랜치에서 커밋합니다.
+   * 선택한 파일과 실제 index가 일치하는지 확인하고 스테이징된 풀이의 끝 줄을 자동 정리한 뒤
+   * 주차 브랜치에서 커밋합니다.
    * @throws 조회·브랜치 전환 중 HEAD, origin 또는 스테이징 상태가 달라진 경우.
    */
   async commit(
@@ -115,7 +121,7 @@ export class SubmissionActions {
     expectedFiles: readonly SubmissionFileSnapshot[],
     solutions: readonly SubmissionSolution[],
     observer?: GitOperationObserver,
-  ): Promise<void> {
+  ): Promise<CommitActiveWeekResult> {
     const repository = await this.guards.requireSubmissionMutation(repositoryRoot, false);
     /** 네트워크 조회와 브랜치 전환 전에 확인한 대상입니다. 마지막 검증에서 URL이 달라지지 않았는지 비교합니다. */
     const verifiedOrigin = this.guards.requireOrigin(repository);
@@ -131,6 +137,11 @@ export class SubmissionActions {
       );
     }
     this.requireCommitFiles(repository, expectedPaths);
+    const fixedLineEndings = await this.normalizeCommitLineEndings(
+      repository,
+      expectedFiles,
+      expectedPaths,
+    );
     const fileByPath = submissionFilesByPath(repository, solutions);
     /** 이번 커밋의 이력 검사 기준 ref입니다. main에서 시작하면 동기화·브랜치 생성 결과를, 주차 브랜치에서는 fetch 결과를 사용합니다. */
     let canonicalMain: string;
@@ -188,6 +199,7 @@ export class SubmissionActions {
       problemCount: new Set(expectedFiles.map(({ slug }) => slug)).size,
     });
     await repository.status();
+    return { fixedLineEndings };
   }
 
   /**
@@ -252,6 +264,48 @@ export class SubmissionActions {
     observeGitOperation(observer, { outcome: 'completed', studyWeek: pendingWeek, problemCount });
     await repository.status();
     this.githubClient.clearSubmissionCache();
+  }
+
+  /**
+   * 커밋 대상 풀이 파일(.md 제외)의 끝 줄바꿈을 자동 정리하고 수정된 파일만 재스테이징합니다.
+   * 미저장 문서가 있으면 디스크를 덮어쓰지 않고 오류로 중단합니다.
+   */
+  private async normalizeCommitLineEndings(
+    repository: GitRepository,
+    expectedFiles: readonly SubmissionFileSnapshot[],
+    expectedPaths: ReadonlySet<string>,
+  ): Promise<number> {
+    const eligible = expectedFiles.filter(({ name }) => !isIgnoredByLineLint(name));
+    if (eligible.length === 0) {
+      return 0;
+    }
+    const targetUris = new Set(eligible.map(({ uri }) => uri));
+    const dirtyDocument = vscode.workspace.textDocuments.find(
+      (document) => document.isDirty && targetUris.has(document.uri.toString()),
+    );
+    if (dirtyDocument) {
+      const name = dirtyDocument.uri.path.split('/').pop() ?? dirtyDocument.uri.path;
+      throw new Error(
+        `저장하지 않은 풀이 파일이 있습니다. 먼저 저장한 뒤 다시 커밋해 주세요: ${name}`,
+      );
+    }
+
+    const fixedFsPaths: string[] = [];
+    for (const file of eligible) {
+      const fileUri = vscode.Uri.parse(file.uri);
+      const content = await vscode.workspace.fs.readFile(fileUri);
+      const nextContent = addMissingEndOfFileNewline(content);
+      if (nextContent) {
+        await vscode.workspace.fs.writeFile(fileUri, nextContent);
+        fixedFsPaths.push(fileUri.fsPath);
+      }
+    }
+    if (fixedFsPaths.length > 0) {
+      await repository.add(fixedFsPaths);
+      await repository.status();
+      this.requireCommitFiles(repository, expectedPaths);
+    }
+    return fixedFsPaths.length;
   }
 
   /** 브랜치 전환 전 index와 사용자 선택이 일치하고 작업 파일이 깨끗한지 확인합니다. */

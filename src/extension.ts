@@ -28,6 +28,15 @@ export function activate(context: vscode.ExtensionContext): void {
       vscode.commands.registerCommand('leetcodeStudyHelper.fixAllSolutions', () =>
         provider.fixAllSolutions(),
       ),
+      vscode.commands.registerCommand('leetcodeStudyHelper.runCurrentSolution', async () => {
+        try {
+          await controller.runCurrentSolution();
+        } catch (error) {
+          await vscode.window.showErrorMessage(
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      }),
       vscode.commands.registerCommand('leetcodeStudyHelper.openView', async () => {
         await vscode.commands.executeCommand('workbench.view.extension.leetcodeStudyHelper');
         await vscode.commands.executeCommand(`${VIEW_ID}.focus`);

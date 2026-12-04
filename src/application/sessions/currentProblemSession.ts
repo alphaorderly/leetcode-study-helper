@@ -330,6 +330,18 @@ export class CurrentProblemSession implements vscode.Disposable {
     }
   }
 
+  /** 진행 중인 Python 테스트를 중단하고 실행 전 준비 상태로 복구합니다. */
+  cancelCurrentRun(): void {
+    this.cancelRun();
+    if (this.runner.status === 'running') {
+      this.setRunner({
+        status: 'ready',
+        candidates: this.runner.candidates,
+        selectedCandidateId: this.runner.selectedCandidateId,
+      });
+    }
+  }
+
   /** 대기 중인 분석과 실행 프로세스를 취소하고 이벤트 구독을 해제합니다. */
   dispose(): void {
     this.inspectionTask.cancel();
