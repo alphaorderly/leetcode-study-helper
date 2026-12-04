@@ -284,26 +284,67 @@ export class SubmissionBranches {
       const local = localRefs.get(branch);
       const remote = remoteRefs.get(branch);
       if (local && (!remote || local.commit !== remote.commit)) {
-        throw new Error(`${branch}에 push되지 않은 로컬 변경이 있어 새 주차를 시작할 수 없습니다.`);
+        const localContainedInRemote =
+          remote !== undefined &&
+          local.commit !== undefined &&
+          (await repository.getMergeBase(branch, `origin/${branch}`)) === local.commit;
+        if (
+          !localContainedInRemote &&
+          (await this.hasOutstandingWeekChanges(
+            repository,
+            canonicalMain,
+            branch,
+            branch,
+            fileByPath,
+            canonicalFilePaths,
+          ))
+        ) {
+          throw new Error(
+            `${branch}에 push되지 않은 로컬 변경이 있어 새 주차를 시작할 수 없습니다.`,
+          );
+        }
+        if (!remote) {
+          continue;
+        }
       }
       const ref = remote ? `origin/${branch}` : branch;
-      const mergeBase = await repository.getMergeBase(canonicalMain, ref);
-      if (!mergeBase) {
-        throw new Error(`${branch}의 공식 main 기준점을 확인할 수 없습니다.`);
-      }
-      const paths = relativeChangePaths(
-        repository.rootUri,
-        await repository.diffBetween(mergeBase, ref),
-      );
-      const outstandingPath = [...paths].find(
-        (relativePath) => !fileByPath.has(relativePath) || !canonicalFilePaths?.has(relativePath),
-      );
-      if (outstandingPath) {
+      if (
+        await this.hasOutstandingWeekChanges(
+          repository,
+          canonicalMain,
+          branch,
+          ref,
+          fileByPath,
+          canonicalFilePaths,
+        )
+      ) {
         throw new Error(
           `${branch} 제출이 공식 저장소에 반영되기 전에는 새 주차를 시작할 수 없습니다.`,
         );
       }
     }
+  }
+
+  /** 지정 주차 ref가 공식 main에 아직 반영되지 않은 변경 파일을 포함하는지 확인합니다. */
+  private async hasOutstandingWeekChanges(
+    repository: GitRepository,
+    canonicalMain: string,
+    branch: string,
+    ref: string,
+    fileByPath: ReadonlyMap<string, SubmissionSolution>,
+    canonicalFilePaths: ReadonlySet<string> | undefined,
+  ): Promise<boolean> {
+    const mergeBase = await repository.getMergeBase(canonicalMain, ref);
+    if (!mergeBase) {
+      throw new Error(`${branch}의 공식 main 기준점을 확인할 수 없습니다.`);
+    }
+    const paths = relativeChangePaths(
+      repository.rootUri,
+      await repository.diffBetween(mergeBase, ref),
+    );
+    return [...paths].some(
+      (relativePath) => !fileByPath.has(relativePath) || !canonicalFilePaths?.has(relativePath),
+    );
   }
 
   /** 병합 중 충돌이 발생하면 해당 병합을 중단하고 원래 오류를 전달합니다. */

@@ -13,15 +13,18 @@ declare function acquireVsCodeApi<T = unknown>(): {
 
 const vscode = acquireVsCodeApi<UiState>();
 const root = document.querySelector<HTMLElement>('#app');
+const persisted = vscode.getState();
 const ui: UiState = {
   query: '',
   filter: 'all',
   groupBy: 'week',
   unpushedOnly: false,
   viewMode: 'list',
-  busy: false,
   commitMessages: {},
-  ...vscode.getState(),
+  ...persisted,
+  busy: false,
+  busyLabel: undefined,
+  pendingSettingsClose: false,
 };
 
 const renderer = root

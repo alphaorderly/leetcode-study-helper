@@ -40,7 +40,8 @@
   flex: 0 0 auto;
   color: var(--vscode-descriptionForeground);
   font-size: 0.72em;
-  content: '▸';
+  line-height: 1;
+  content: '▶';
   transition: transform 120ms ease;
 }
 
@@ -86,25 +87,44 @@
   border-radius: 2px;
   background: var(--ui-surface);
   transition:
+    opacity 120ms ease,
     border-color 120ms ease,
     background 120ms ease;
 }
 
+.problem-card.completed {
+  border-color: var(--ui-border-strong);
+  box-shadow: inset 3px 0 0 var(--vscode-gitDecoration-addedResourceForeground, #4f9d69);
+}
+
 .problem-card.incomplete {
   border-style: dashed;
-  background: color-mix(in srgb, var(--ui-surface) 88%, var(--vscode-sideBar-background));
+  border-color: var(--ui-border);
+  background: transparent;
+  opacity: 0.58;
+}
+
+.problem-card.incomplete .problem-title {
+  color: var(--vscode-descriptionForeground);
+  font-weight: 500;
 }
 
 .problem-card.is-current {
   border-style: solid;
   border-color: var(--vscode-focusBorder, var(--ui-border-strong));
   box-shadow: inset 3px 0 0 var(--vscode-focusBorder, #2f69a3);
+  opacity: 1;
 }
 
 .problem-card:has(.problem-card-action:hover:not(:disabled)),
 .problem-card:has(.problem-card-action:focus-visible) {
   border-color: var(--ui-border-strong);
   background: var(--ui-surface-hover);
+}
+
+.problem-card.incomplete:has(.problem-card-action:hover:not(:disabled)),
+.problem-card.incomplete:has(.problem-card-action:focus-visible) {
+  opacity: 0.84;
 }
 
 .current-badge {
@@ -319,6 +339,11 @@
 
 .solution-status.no-file {
   border-style: dashed;
+}
+
+.solution-status.no-file .solution-file-name {
+  color: var(--vscode-descriptionForeground);
+  font-weight: 500;
 }
 
 .solution-status-copy {

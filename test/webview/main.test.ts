@@ -116,4 +116,19 @@ describe('webview state rendering', () => {
       '개발·테스트',
     );
   });
+
+  it('clears transient busy state restored from persisted webview state', async () => {
+    vi.stubGlobal('acquireVsCodeApi', () => ({
+      postMessage: vi.fn(),
+      getState: () => ({ busy: true, busyLabel: '이전 작업 중…', pendingSettingsClose: true }),
+      setState: vi.fn(),
+    }));
+    await import('../../src/webview/main.js');
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'state', state: baseSnapshot } }),
+    );
+
+    expect(document.querySelector('.busy-banner')).toBeNull();
+    expect(document.querySelector<HTMLButtonElement>('.problem-card-action')?.disabled).toBe(false);
+  });
 });

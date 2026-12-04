@@ -321,4 +321,214 @@ describe('GitStatusService staging', () => {
     expect(repository.add).toHaveBeenCalledWith(['/study/two-sum/CaseUser.py']);
     service.dispose();
   });
+
+  it('allows a new week when a local prior week branch is behind origin after GitHub suggestions and merged', async () => {
+    const repository = harness.repository as ReturnType<typeof createRepository>;
+    repository.state.refs.push(
+      { name: 'week-03', commit: 'local-week-03' },
+      { name: 'origin/week-03', commit: 'remote-week-03-suggestion', remote: 'origin' },
+    );
+    repository.getMergeBase.mockImplementation(async (ref1: string, ref2: string) => {
+      if (ref1 === 'week-03' && ref2 === 'origin/week-03') {
+        return 'local-week-03';
+      }
+      return 'origin';
+    });
+    repository.diffBetween.mockImplementation(async (ref1?: string, ref2?: string) =>
+      ref1 === 'origin' && (ref2 === 'origin/week-03' || ref2 === 'week-03')
+        ? [change('two-sum/CaseUser.py')]
+        : [],
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const requestUrl = String(input);
+        if (requestUrl.includes('/repos/CaseUser/leetcode-study')) {
+          return githubResponse({
+            fork: true,
+            source: { full_name: 'DaleStudy/leetcode-study' },
+          });
+        }
+        if (requestUrl.includes('/git/trees/main')) {
+          return githubResponse({
+            truncated: false,
+            tree: [
+              {
+                path: 'two-sum/CaseUser.py',
+                type: 'blob',
+                sha: 'e99d9f2f8b3116e6052ed78007ff65b2710b6065',
+              },
+            ],
+          });
+        }
+        if (requestUrl.includes('/compare/')) {
+          return githubResponse({ ahead_by: 0, behind_by: 0, files: [], commits: [] });
+        }
+        return githubResponse([]);
+      }),
+    );
+    const service = new GitStatusService();
+
+    await service.stageSolution(
+      uri('file:///study') as never,
+      uri('file:///study/three-sum/CaseUser.py') as never,
+      4,
+      [
+        {
+          name: 'CaseUser.py',
+          uri: 'file:///study/two-sum/CaseUser.py',
+          slug: 'two-sum',
+          week: 3,
+        },
+        {
+          name: 'CaseUser.py',
+          uri: 'file:///study/three-sum/CaseUser.py',
+          slug: 'three-sum',
+          week: 4,
+        },
+      ],
+    );
+
+    expect(repository.add).toHaveBeenCalledWith(['/study/three-sum/CaseUser.py']);
+    service.dispose();
+  });
+
+  it('allows a new week when a merged local prior week branch has no remaining remote branch', async () => {
+    const repository = harness.repository as ReturnType<typeof createRepository>;
+    repository.state.refs.push({ name: 'week-03', commit: 'local-week-03' });
+    repository.diffBetween.mockImplementation(async (ref1?: string, ref2?: string) =>
+      ref1 === 'origin' && ref2 === 'week-03' ? [change('two-sum/CaseUser.py')] : [],
+    );
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const requestUrl = String(input);
+        if (requestUrl.includes('/repos/CaseUser/leetcode-study')) {
+          return githubResponse({
+            fork: true,
+            source: { full_name: 'DaleStudy/leetcode-study' },
+          });
+        }
+        if (requestUrl.includes('/git/trees/main')) {
+          return githubResponse({
+            truncated: false,
+            tree: [
+              {
+                path: 'two-sum/CaseUser.py',
+                type: 'blob',
+                sha: 'e99d9f2f8b3116e6052ed78007ff65b2710b6065',
+              },
+            ],
+          });
+        }
+        if (requestUrl.includes('/compare/')) {
+          return githubResponse({ ahead_by: 0, behind_by: 0, files: [], commits: [] });
+        }
+        return githubResponse([]);
+      }),
+    );
+    const service = new GitStatusService();
+
+    await service.stageSolution(
+      uri('file:///study') as never,
+      uri('file:///study/three-sum/CaseUser.py') as never,
+      4,
+      [
+        {
+          name: 'CaseUser.py',
+          uri: 'file:///study/two-sum/CaseUser.py',
+          slug: 'two-sum',
+          week: 3,
+        },
+        {
+          name: 'CaseUser.py',
+          uri: 'file:///study/three-sum/CaseUser.py',
+          slug: 'three-sum',
+          week: 4,
+        },
+      ],
+    );
+
+    expect(repository.add).toHaveBeenCalledWith(['/study/three-sum/CaseUser.py']);
+    service.dispose();
+  });
+
+  it('still blocks a new week when a local prior week branch has unpushed unmerged commits', async () => {
+    const repository = harness.repository as ReturnType<typeof createRepository>;
+    repository.state.refs.push({ name: 'week-03', commit: 'unpushed-local-week-03' });
+    repository.diffBetween.mockImplementation(async (ref1?: string, ref2?: string) =>
+      ref1 === 'origin' && ref2 === 'week-03' ? [change('two-sum/CaseUser.py')] : [],
+    );
+    const service = new GitStatusService();
+
+    await expect(
+      service.stageSolution(
+        uri('file:///study') as never,
+        uri('file:///study/three-sum/CaseUser.py') as never,
+        4,
+        [
+          {
+            name: 'CaseUser.py',
+            uri: 'file:///study/two-sum/CaseUser.py',
+            slug: 'two-sum',
+            week: 3,
+          },
+          {
+            name: 'CaseUser.py',
+            uri: 'file:///study/three-sum/CaseUser.py',
+            slug: 'three-sum',
+            week: 4,
+          },
+        ],
+      ),
+    ).rejects.toThrow('week-03에 push되지 않은 로컬 변경');
+
+    expect(repository.add).not.toHaveBeenCalled();
+    service.dispose();
+  });
+
+  it('reports unmerged remote PR rather than unpushed local changes when local week branch is strictly behind origin', async () => {
+    const repository = harness.repository as ReturnType<typeof createRepository>;
+    repository.state.refs.push(
+      { name: 'week-03', commit: 'local-week-03' },
+      { name: 'origin/week-03', commit: 'remote-week-03-suggestion', remote: 'origin' },
+    );
+    repository.getMergeBase.mockImplementation(async (ref1: string, ref2: string) => {
+      if (ref1 === 'week-03' && ref2 === 'origin/week-03') {
+        return 'local-week-03';
+      }
+      return 'origin';
+    });
+    repository.diffBetween.mockImplementation(async (ref1?: string, ref2?: string) =>
+      ref1 === 'origin' && (ref2 === 'origin/week-03' || ref2 === 'week-03')
+        ? [change('two-sum/CaseUser.py')]
+        : [],
+    );
+    const service = new GitStatusService();
+
+    await expect(
+      service.stageSolution(
+        uri('file:///study') as never,
+        uri('file:///study/three-sum/CaseUser.py') as never,
+        4,
+        [
+          {
+            name: 'CaseUser.py',
+            uri: 'file:///study/two-sum/CaseUser.py',
+            slug: 'two-sum',
+            week: 3,
+          },
+          {
+            name: 'CaseUser.py',
+            uri: 'file:///study/three-sum/CaseUser.py',
+            slug: 'three-sum',
+            week: 4,
+          },
+        ],
+      ),
+    ).rejects.toThrow('week-03 제출이 공식 저장소에 반영되기 전');
+
+    expect(repository.add).not.toHaveBeenCalled();
+    service.dispose();
+  });
 });
